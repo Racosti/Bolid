@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RigCheck</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>RigCheck</h1>
+        <p class="tagline">Sprawdza, czy Twój komputer jest gotowy do grania.</p>
+      </div>
+      <button id="run">Sprawdź ponownie</button>
+    </header>
+    <p class="notice">
+      Ta wersja <strong>niczego nie zmienia</strong> w Twoim systemie. Tylko czyta ustawienia i pokazuje, co warto poprawić.
+    </p>
+    <section id="summary" aria-live="polite"></section>
+    <main id="results"></main>
+    <script src="main.js"></script>
+  </body>
+</html>
