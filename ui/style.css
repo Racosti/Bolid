@@ -38,3 +38,7 @@ button:disabled { opacity: 0.5; cursor: wait; }
 ul { color: var(--muted); padding-left: 20px; }
 details { color: var(--muted); }
 summary { cursor: pointer; }
+.actions { display: flex; align-items: center; gap: 12px; }
+.lang { display: flex; border: 1px solid #2d343d; border-radius: 6px; overflow: hidden; }
+.lang-btn { background: transparent; color: var(--muted); border-radius: 0; padding: 8px 12px; font-size: 13px; }
+.lang-btn.active { background: #2d343d; color: var(--text); }

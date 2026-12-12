@@ -6,13 +6,21 @@
 
 use serde::Serialize;
 
+pub(crate) use crate::i18n::t;
+
 mod background;
 mod display;
+mod game_dvr;
 mod game_mode;
 mod gpu_scheduling;
 mod memory;
 mod memory_integrity;
+mod mouse;
 mod power_plan;
+mod power_source;
+mod startup;
+mod storage;
+mod windowed_games;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -27,12 +35,22 @@ pub enum Status {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Category {
+    Hardware,
+    Windows,
+    Graphics,
+    Programs,
+    Security,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct CheckResult {
     /// Stable id, used later to apply and revert changes.
     pub id: &'static str,
     pub title: String,
-    pub category: &'static str,
+    pub category: Category,
     pub status: Status,
     /// What RigCheck found on this PC.
     pub found: String,
@@ -45,10 +63,15 @@ pub struct CheckResult {
 }
 
 impl CheckResult {
-    pub fn unknown(id: &'static str, title: &str, category: &'static str, why: impl Into<String>) -> Self {
+    pub fn unknown(
+        id: &'static str,
+        title: String,
+        category: Category,
+        why: impl Into<String>,
+    ) -> Self {
         Self {
             id,
-            title: title.into(),
+            title,
             category,
             status: Status::Unknown,
             found: why.into(),
@@ -57,22 +80,68 @@ impl CheckResult {
             items: vec![],
         }
     }
+
+    #[allow(dead_code)] // used only by the non-Windows stubs
+    pub fn windows_only(id: &'static str, title: String, category: Category) -> Self {
+        Self::unknown(
+            id,
+            title,
+            category,
+            t(
+                "Ta funkcja działa tylko w Windows.",
+                "This check only works on Windows.",
+            ),
+        )
+    }
 }
 
 pub fn run_all() -> Vec<CheckResult> {
     vec![
         memory::check(),
+        storage::check(),
+        power_source::check(),
         power_plan::check(),
         game_mode::check(),
+        game_dvr::check(),
         gpu_scheduling::check(),
+        windowed_games::check(),
         display::check(),
+        mouse::check(),
         memory_integrity::check(),
         background::check(),
+        startup::check(),
     ]
 }
 
 /// Small helper for WMI queries, Windows only.
 #[cfg(windows)]
 pub(crate) fn wmi() -> Result<wmi::WMIConnection, String> {
-    wmi::WMIConnection::new().map_err(|e| format!("Nie udało się połączyć z WMI: {e}"))
+    wmi::WMIConnection::new().map_err(|e| {
+        t(
+            format!("Nie udało się połączyć z WMI: {e}"),
+            format!("Could not connect to WMI: {e}"),
+        )
+    })
+}
+
+/// Read a DWORD from the registry, Windows only.
+#[cfg(windows)]
+pub(crate) fn reg_dword(root: winreg::HKEY, path: &str, name: &str) -> Option<u32> {
+    winreg::RegKey::predef(root)
+        .open_subkey(path)
+        .and_then(|k| k.get_value::<u32, _>(name))
+        .ok()
+}
+
+/// Read a string from the registry, Windows only.
+#[cfg(windows)]
+pub(crate) fn reg_string(root: winreg::HKEY, path: &str, name: &str) -> Option<String> {
+    winreg::RegKey::predef(root)
+        .open_subkey(path)
+        .and_then(|k| k.get_value::<String, _>(name))
+        .ok()
+}
+
+pub(crate) fn nothing_to_change() -> String {
+    t("Nic do zmiany.", "Nothing to change.")
 }

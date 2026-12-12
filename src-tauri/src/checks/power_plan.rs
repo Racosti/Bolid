@@ -1,15 +1,18 @@
 //! Active Windows power plan.
 
-use super::{CheckResult, Status};
+use super::{t, Category, CheckResult, Status};
 
 const ID: &str = "power_plan";
-const TITLE: &str = "Plan zasilania";
-const CAT: &str = "Windows";
+const CAT: Category = Category::Windows;
 
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 const POWER_SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
+
+fn title() -> String {
+    t("Plan zasilania", "Power plan")
+}
 
 /// Pulls the GUID out of `powercfg /getactivescheme` output (works in every language).
 pub fn parse_guid(output: &str) -> Option<String> {
@@ -30,30 +33,63 @@ pub fn check() -> CheckResult {
         .output()
     {
         Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
-        Err(e) => return CheckResult::unknown(ID, TITLE, CAT, format!("Nie udało się uruchomić powercfg: {e}")),
+        Err(e) => {
+            return CheckResult::unknown(
+                ID,
+                title(),
+                CAT,
+                t(
+                    format!("Nie udało się uruchomić powercfg: {e}"),
+                    format!("Could not run powercfg: {e}"),
+                ),
+            )
+        }
     };
     let Some(guid) = parse_guid(&out) else {
-        return CheckResult::unknown(ID, TITLE, CAT, "Nie udało się odczytać aktywnego planu.");
+        return CheckResult::unknown(
+            ID,
+            title(),
+            CAT,
+            t(
+                "Nie udało się odczytać aktywnego planu.",
+                "Could not read the active plan.",
+            ),
+        );
     };
     let (status, found) = match guid.as_str() {
-        HIGH => (Status::Ok, "Wysoka wydajność"),
-        ULTIMATE => (Status::Ok, "Najwyższa wydajność"),
-        BALANCED => (Status::Info, "Zrównoważony"),
-        POWER_SAVER => (Status::Warn, "Oszczędzanie energii"),
-        _ => (Status::Info, "Plan niestandardowy (np. od producenta)"),
+        HIGH => (Status::Ok, t("Wysoka wydajność", "High performance")),
+        ULTIMATE => (Status::Ok, t("Najwyższa wydajność", "Ultimate performance")),
+        BALANCED => (Status::Info, t("Zrównoważony", "Balanced")),
+        POWER_SAVER => (Status::Warn, t("Oszczędzanie energii", "Power saver")),
+        _ => (
+            Status::Info,
+            t(
+                "Plan niestandardowy (np. od producenta)",
+                "Custom plan (e.g. from the manufacturer)",
+            ),
+        ),
     };
     CheckResult {
         id: ID,
-        title: TITLE.into(),
+        title: title(),
         category: CAT,
         status,
-        found: found.into(),
+        found,
         recommendation: match status {
-            Status::Warn => "Na czas grania przełącz na „Wysoka wydajność”. Na laptopie podłącz zasilacz.".into(),
-            Status::Info => "Plan „Zrównoważony” jest w porządku na większości nowych komputerów. „Wysoka wydajność” może pomóc na starszych procesorach, kosztem prądu.".into(),
-            _ => "Nic do zmiany.".into(),
+            Status::Warn => t(
+                "Na czas grania przełącz na „Wysoka wydajność”. Na laptopie podłącz zasilacz.",
+                "Switch to \"High performance\" while gaming. On a laptop, plug in the charger.",
+            ),
+            Status::Info => t(
+                "Plan „Zrównoważony” jest w porządku na większości nowych komputerów. „Wysoka wydajność” może pomóc na starszych procesorach, kosztem prądu.",
+                "\"Balanced\" is fine on most modern PCs. \"High performance\" can help on older CPUs, at the cost of power use.",
+            ),
+            _ => super::nothing_to_change(),
         },
-        details: "Plan zasilania decyduje, jak szybko procesor przyspiesza i czy może zasypiać. Różnica w FPS jest zwykle mała, ale oszczędzanie energii potrafi ją wyraźnie obniżyć.".into(),
+        details: t(
+            "Plan zasilania decyduje, jak szybko procesor przyspiesza i czy może zasypiać. Różnica w FPS jest zwykle mała, ale oszczędzanie energii potrafi ją wyraźnie obniżyć.",
+            "The power plan decides how fast the CPU ramps up and whether it may sleep. The FPS difference is usually small, but Power saver can cut it noticeably.",
+        ),
         items: vec![],
     }
 }
@@ -61,7 +97,7 @@ pub fn check() -> CheckResult {
 #[cfg(not(windows))]
 pub fn check() -> CheckResult {
     let _ = (BALANCED, HIGH, POWER_SAVER, ULTIMATE);
-    CheckResult::unknown(ID, TITLE, CAT, "Ta funkcja działa tylko w Windows.")
+    CheckResult::windows_only(ID, title(), CAT)
 }
 
 #[cfg(test)]
