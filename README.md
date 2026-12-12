@@ -5,6 +5,10 @@ prostym językiem, co warto poprawić.
 
 **Wersja 0.1 niczego nie zmienia w systemie.** Tylko czyta ustawienia i pokazuje raport.
 
+Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest w prawym górnym rogu.
+
+> **English:** RigCheck checks whether your Windows PC is ready for gaming and explains in plain words what to improve. Version 0.1 is read-only: it changes nothing. The app is available in Polish and English and follows your Windows language.
+
 ## Co sprawdza
 
 | Sprawdzenie | Co mówi |
@@ -14,6 +18,12 @@ prostym językiem, co warto poprawić.
 | Tryb gry | Czy Game Mode jest włączony |
 | Sprzętowe planowanie GPU | Czy HAGS jest włączone (potrzebne m.in. do generowania klatek) |
 | Karta graficzna i ekran | Sterownik i czy monitor 144 Hz nie działa na 60 Hz |
+| Dyski | Czy gry są na SSD i czy dysk nie jest prawie pełny |
+| Zasilanie laptopa | Czy laptop nie gra na baterii |
+| Nagrywanie w tle | Czy Xbox Game Bar nie nagrywa ciągle w tle |
+| Optymalizacje gier w oknie | Czy Windows obniża opóźnienia gier w oknie bez ramki |
+| Przyspieszenie myszy | Czy „Zwiększ precyzję wskaźnika” jest włączone |
+| Programy przy starcie | Ile programów startuje razem z Windows |
 | Integralność pamięci | Informacja o kompromisie bezpieczeństwo / wydajność (bez nacisku na wyłączanie) |
 | Programy w tle | Lista typowych programów, które warto zamknąć przed grą |
 

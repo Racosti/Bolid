@@ -1,10 +1,16 @@
 //! Graphics card, driver and monitor refresh rate.
 
-use super::{CheckResult, Status};
+use super::{t, Category, CheckResult, Status};
 
 const ID: &str = "display";
-const TITLE: &str = "Karta graficzna i odświeżanie ekranu";
-const CAT: &str = "Karta graficzna";
+const CAT: Category = Category::Graphics;
+
+fn title() -> String {
+    t(
+        "Karta graficzna i odświeżanie ekranu",
+        "Graphics card and refresh rate",
+    )
+}
 
 #[cfg(windows)]
 pub fn check() -> CheckResult {
@@ -21,17 +27,27 @@ pub fn check() -> CheckResult {
 
     let con = match super::wmi() {
         Ok(c) => c,
-        Err(e) => return CheckResult::unknown(ID, TITLE, CAT, e),
+        Err(e) => return CheckResult::unknown(ID, title(), CAT, e),
     };
     let gpus: Vec<Gpu> = match con.raw_query(
         "SELECT Name, DriverVersion, CurrentRefreshRate, MaxRefreshRate FROM Win32_VideoController",
     ) {
         Ok(g) => g,
-        Err(e) => return CheckResult::unknown(ID, TITLE, CAT, format!("Błąd odczytu: {e}")),
+        Err(e) => {
+            return CheckResult::unknown(
+                ID,
+                title(),
+                CAT,
+                t(format!("Błąd odczytu: {e}"), format!("Read error: {e}")),
+            )
+        }
     };
 
     let mut status = Status::Info;
-    let mut recommendation = "Sprawdzaj co jakiś czas, czy jest nowy sterownik karty.".to_string();
+    let mut recommendation = t(
+        "Sprawdzaj co jakiś czas, czy jest nowy sterownik karty.",
+        "Check for a new graphics driver from time to time.",
+    );
     let items: Vec<String> = gpus
         .iter()
         .map(|g| {
@@ -40,33 +56,37 @@ pub fn check() -> CheckResult {
             // Many 120/144 Hz monitors are left at 60 Hz after install.
             if cur > 0 && cur <= 60 && max > 60 {
                 status = Status::Warn;
-                recommendation = format!(
-                    "Ekran działa na {cur} Hz, a sterownik zgłasza do {max} Hz. Zmień w Ustawienia → System → Ekran → Zaawansowane ustawienia wyświetlania."
+                recommendation = t(
+                    format!("Ekran działa na {cur} Hz, a sterownik zgłasza do {max} Hz. Zmień w Ustawienia → System → Ekran → Zaawansowane ustawienia wyświetlania."),
+                    format!("The display runs at {cur} Hz, but the driver reports up to {max} Hz. Change it in Settings → System → Display → Advanced display."),
                 );
             }
-            format!(
-                "{} – sterownik {}, odświeżanie {} Hz (maks. zgłaszane {} Hz)",
-                g.name.as_deref().unwrap_or("?"),
-                g.driver_version.as_deref().unwrap_or("?"),
-                cur,
-                max
+            let name = g.name.as_deref().unwrap_or("?");
+            let drv = g.driver_version.as_deref().unwrap_or("?");
+            t(
+                format!("{name} – sterownik {drv}, odświeżanie {cur} Hz (maks. zgłaszane {max} Hz)"),
+                format!("{name} – driver {drv}, refresh {cur} Hz (max reported {max} Hz)"),
             )
         })
         .collect();
 
+    let n = gpus.len();
     CheckResult {
         id: ID,
-        title: TITLE.into(),
+        title: title(),
         category: CAT,
         status,
-        found: format!("Wykryte karty: {}", gpus.len()),
+        found: t(format!("Wykryte karty: {n}"), format!("Graphics adapters found: {n}")),
         recommendation,
-        details: "Monitor 144 Hz ustawiony na 60 Hz to jeden z najczęstszych problemów. Uwaga: Windows nie zawsze podaje maksymalne odświeżanie dokładnie.".into(),
+        details: t(
+            "Monitor 144 Hz ustawiony na 60 Hz to jeden z najczęstszych problemów. Uwaga: Windows nie zawsze podaje maksymalne odświeżanie dokładnie.",
+            "A 144 Hz monitor left at 60 Hz is one of the most common problems. Note: Windows does not always report the maximum refresh rate accurately.",
+        ),
         items,
     }
 }
 
 #[cfg(not(windows))]
 pub fn check() -> CheckResult {
-    CheckResult::unknown(ID, TITLE, CAT, "Ta funkcja działa tylko w Windows.")
+    CheckResult::windows_only(ID, title(), CAT)
 }

@@ -2,12 +2,15 @@
 //! Read-only: we only list them. Closing comes in a later version, always with
 //! the user's confirmation, and never for system processes.
 
-use super::{CheckResult, Status};
+use super::{t, Category, CheckResult, Status};
 use sysinfo::{ProcessesToUpdate, System};
 
 const ID: &str = "background_apps";
-const TITLE: &str = "Programy w tle";
-const CAT: &str = "Programy";
+const CAT: Category = Category::Programs;
+
+fn title() -> String {
+    t("Programy w tle", "Background apps")
+}
 
 /// Apps that are usually safe to close before playing. Lower-case exe names.
 /// Discord, Steam etc. are deliberately NOT here: gamers use them while playing.
@@ -20,6 +23,7 @@ const KNOWN_OPTIONAL: &[&str] = &[
     "msedge.exe",
     "firefox.exe",
     "opera.exe",
+    "brave.exe",
     "dropbox.exe",
     "googledrivefs.exe",
     "adobe desktop service.exe",
@@ -30,11 +34,22 @@ const KNOWN_OPTIONAL: &[&str] = &[
     "skype.exe",
     "zoom.exe",
     "slack.exe",
+    "icloudservices.exe",
+    "utorrent.exe",
+    "qbittorrent.exe",
 ];
 
 pub fn check() -> CheckResult {
     let Ok(mut sys) = System::new_all() else {
-        return CheckResult::unknown(ID, TITLE, CAT, "Nie udało się odczytać listy procesów.");
+        return CheckResult::unknown(
+            ID,
+            title(),
+            CAT,
+            t(
+                "Nie udało się odczytać listy procesów.",
+                "Could not read the process list.",
+            ),
+        );
     };
     sys.refresh_processes(ProcessesToUpdate::All, true);
 
@@ -49,26 +64,30 @@ pub fn check() -> CheckResult {
     let mut apps: Vec<(String, u64)> = per_app.into_iter().collect();
     apps.sort_by_key(|a| std::cmp::Reverse(a.1));
     let total_mb: u64 = apps.iter().map(|a| a.1).sum::<u64>() / (1024 * 1024);
+    let n = apps.len();
 
     CheckResult {
         id: ID,
-        title: TITLE.into(),
+        title: title(),
         category: CAT,
         status: if apps.is_empty() { Status::Ok } else { Status::Info },
         found: if apps.is_empty() {
-            "Nie znaleziono typowych programów, które warto zamknąć.".into()
+            t("Nie znaleziono typowych programów, które warto zamknąć.", "No common apps worth closing were found.")
         } else {
-            format!("{} programów, razem około {total_mb} MB pamięci", apps.len())
+            t(format!("Programów: {n}, razem około {total_mb} MB pamięci"), format!("{n} apps, about {total_mb} MB of memory in total"))
         },
         recommendation: if apps.is_empty() {
-            "Nic do zmiany.".into()
+            super::nothing_to_change()
         } else {
-            "Zamknij przed grą te, których nie potrzebujesz. Najwięcej daje to na komputerach z 8–16 GB RAM.".into()
+            t(
+                "Zamknij przed grą te, których nie potrzebujesz. Najwięcej daje to na komputerach z 8–16 GB RAM.",
+                "Close the ones you don't need before playing. It helps most on PCs with 8–16 GB of RAM.",
+            )
         },
-        details: "RigCheck tylko pokazuje listę. Nie zamyka niczego sam i nigdy nie dotyka procesów systemowych ani programów używanych w trakcie gry (Discord, Steam).".into(),
-        items: apps
-            .into_iter()
-            .map(|(n, m)| format!("{n} – {} MB", m / (1024 * 1024)))
-            .collect(),
+        details: t(
+            "RigCheck tylko pokazuje listę. Nie zamyka niczego sam i nigdy nie dotyka procesów systemowych ani programów używanych w trakcie gry (Discord, Steam).",
+            "RigCheck only shows the list. It never closes anything by itself and never touches system processes or apps used while gaming (Discord, Steam).",
+        ),
+        items: apps.into_iter().map(|(n, m)| format!("{n} – {} MB", m / (1024 * 1024))).collect(),
     }
 }

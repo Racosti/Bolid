@@ -1,7 +1,7 @@
 # RigCheck – notes for contributors and AI assistants
 
 - Windows-only gaming PC checker. Rust + Tauri 2, plain HTML/JS UI in `ui/` (no bundler, uses `window.__TAURI__`).
-- UI text is Polish. Code and comments are English.
+- UI is bilingual (Polish + English). Backend texts use `t("pl", "en")` from `src-tauri/src/i18n.rs`; fixed UI strings live in the `UI` object in `ui/main.js`. Language follows Windows (`sys-locale`) unless the user picks one. Code and comments are English.
 - One check per file in `src-tauri/src/checks/`. Windows code goes behind `#[cfg(windows)]` with a `#[cfg(not(windows))]` stub returning `CheckResult::unknown`.
 - Trust rules (do not break them): never change anything without showing it first; every change must save the old value and be revertable; no telemetry; no kernel drivers; never touch BIOS; never recommend lowering security without explaining the trade-off; no inflated FPS claims.
 - Cross-check from Linux: `cargo clippy --target x86_64-pc-windows-gnu --all-targets` in `src-tauri/` (needs `gcc-mingw-w64-x86-64`). Real build and tests run on GitHub Actions (`windows-latest`).
