@@ -70,6 +70,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         status: if apps.is_empty() { Status::Ok } else { Status::Info },
         found: if apps.is_empty() {
             t("Nie znaleziono typowych programów, które warto zamknąć.", "No common apps worth closing were found.")

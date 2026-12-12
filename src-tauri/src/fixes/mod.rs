@@ -1,0 +1,188 @@
+//! Fixes: every change RigCheck makes is
+//! 1. shown to the user first (`FixPreview`),
+//! 2. recorded with the previous value before anything is written (`Change`),
+//! 3. revertable one by one or all at once.
+//!
+//! Only per-user settings are changed (no admin rights, no BIOS, no drivers).
+
+use crate::checks::{t, CheckResult};
+use serde::{Deserialize, Serialize};
+
+mod store;
+#[cfg(windows)]
+mod windows;
+
+pub use store::Change;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FixPreview {
+    pub before: String,
+    pub after: String,
+    /// Anything the user should know: when it takes effect, side effects.
+    pub note: String,
+}
+
+/// One step needed to undo a change.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Undo {
+    /// Put a value under HKEY_CURRENT_USER back. `None` means it did not exist.
+    RegValue {
+        path: String,
+        name: String,
+        previous: Option<RegVal>,
+    },
+    /// Switch back to the previous power plan.
+    PowerPlan { guid: String },
+    /// Restore mouse acceleration (threshold1, threshold2, acceleration).
+    Mouse { values: [i32; 3] },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", content = "value", rename_all = "snake_case")]
+pub enum RegVal {
+    Dword(u32),
+    String(String),
+}
+
+/// What the fix for a check would do, or None if RigCheck can't fix it itself.
+pub fn preview(r: &CheckResult) -> Option<FixPreview> {
+    if !r.fixable {
+        return None;
+    }
+    let (after, note) = match r.id {
+        "game_mode" => (t("Włączony", "On"), t("Działa od razu.", "Takes effect immediately.")),
+        "game_dvr" => (
+            t("Nagrywanie w tle wyłączone", "Background recording off"),
+            t(
+                "Ręczne nagrywanie (Win+Alt+R) nadal będzie działać.",
+                "Manual recording (Win+Alt+R) keeps working.",
+            ),
+        ),
+        "windowed_games" => (
+            t("Optymalizacje gier w oknie: włączone", "Optimizations for windowed games: on"),
+            t(
+                "Działa po ponownym uruchomieniu gry.",
+                "Takes effect after restarting the game.",
+            ),
+        ),
+        "mouse_acceleration" => (
+            t("„Zwiększ precyzję wskaźnika” wyłączone", "\"Enhance pointer precision\" off"),
+            t(
+                "Działa od razu. Kursor może się wydawać wolniejszy, dopóki się nie przyzwyczaisz.",
+                "Takes effect immediately. The cursor may feel slower until you get used to it.",
+            ),
+        ),
+        "power_plan" => (
+            t("Wysoka wydajność", "High performance"),
+            t(
+                "Komputer zużyje więcej prądu, a laptop szybciej rozładuje baterię. Najlepiej cofnąć po graniu.",
+                "The PC uses more power and a laptop's battery drains faster. Best undone after playing.",
+            ),
+        ),
+        _ => return None,
+    };
+    Some(FixPreview {
+        before: r.found.clone(),
+        after,
+        note,
+    })
+}
+
+/// Apply the fix for one check. The previous value is saved before anything changes.
+pub fn apply(check_id: &str) -> Result<Change, String> {
+    let mut changes = store::load()?;
+    if changes.iter().any(|c| c.check_id == check_id) {
+        return Err(t(
+            "Ta zmiana jest już zastosowana. Cofnij ją, zanim zastosujesz ponownie.",
+            "This change is already applied. Undo it before applying again.",
+        ));
+    }
+    // Re-run the check right now so the preview and the saved "before" are current.
+    let current = crate::checks::run_all()
+        .into_iter()
+        .find(|r| r.id == check_id)
+        .ok_or_else(|| t("Nieznane sprawdzenie.", "Unknown check."))?;
+    let preview = preview(&current).ok_or_else(|| {
+        t(
+            "Tu nie ma nic do naprawienia.",
+            "There is nothing to fix here.",
+        )
+    })?;
+
+    let undo = apply_platform(check_id)?;
+    let change = Change {
+        check_id: check_id.to_string(),
+        title: current.title,
+        before: preview.before,
+        after: preview.after,
+        applied_at: store::now(),
+        undo,
+    };
+    changes.push(change.clone());
+    store::save(&changes)?;
+    store::log(&format!(
+        "APPLY {check_id}: {} -> {}",
+        change.before, change.after
+    ));
+    Ok(change)
+}
+
+/// Undo one change.
+pub fn revert(check_id: &str) -> Result<(), String> {
+    let mut changes = store::load()?;
+    let Some(pos) = changes.iter().position(|c| c.check_id == check_id) else {
+        return Err(t("Nie ma takiej zmiany.", "No such change."));
+    };
+    revert_platform(&changes[pos].undo)?;
+    let c = changes.remove(pos);
+    store::save(&changes)?;
+    store::log(&format!("UNDO {}: back to {}", c.check_id, c.before));
+    Ok(())
+}
+
+/// Undo everything, newest first. Keeps going if one step fails and reports it.
+pub fn revert_all() -> Result<(), String> {
+    let changes = store::load()?;
+    let mut errors = vec![];
+    for c in changes.iter().rev() {
+        if let Err(e) = revert(&c.check_id) {
+            errors.push(format!("{}: {e}", c.title));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("\n"))
+    }
+}
+
+pub fn list() -> Result<Vec<Change>, String> {
+    store::load()
+}
+
+#[cfg(windows)]
+fn apply_platform(check_id: &str) -> Result<Vec<Undo>, String> {
+    windows::apply(check_id)
+}
+
+#[cfg(windows)]
+fn revert_platform(undo: &[Undo]) -> Result<(), String> {
+    windows::revert(undo)
+}
+
+#[cfg(not(windows))]
+fn apply_platform(_: &str) -> Result<Vec<Undo>, String> {
+    Err(t(
+        "Naprawy działają tylko w Windows.",
+        "Fixes only work on Windows.",
+    ))
+}
+
+#[cfg(not(windows))]
+fn revert_platform(_: &[Undo]) -> Result<(), String> {
+    Err(t(
+        "Cofanie działa tylko w Windows.",
+        "Undo only works on Windows.",
+    ))
+}

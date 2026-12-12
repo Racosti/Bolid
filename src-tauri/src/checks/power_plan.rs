@@ -6,7 +6,7 @@ const ID: &str = "power_plan";
 const CAT: Category = Category::Windows;
 
 const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
-const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
+pub const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 const POWER_SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
 
@@ -22,39 +22,57 @@ pub fn parse_guid(output: &str) -> Option<String> {
         .map(|w| w.to_lowercase())
 }
 
+/// Runs `powercfg` without flashing a console window and returns its output.
 #[cfg(windows)]
-pub fn check() -> CheckResult {
+pub fn powercfg(args: &[&str]) -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    let out = match std::process::Command::new("powercfg")
-        .arg("/getactivescheme")
+    let o = std::process::Command::new("powercfg")
+        .args(args)
         .creation_flags(CREATE_NO_WINDOW)
         .output()
-    {
-        Ok(o) => String::from_utf8_lossy(&o.stdout).to_string(),
+        .map_err(|e| e.to_string())?;
+    if !o.status.success() {
+        return Err(String::from_utf8_lossy(&o.stdout).trim().to_string());
+    }
+    Ok(String::from_utf8_lossy(&o.stdout).to_string())
+}
+
+#[cfg(windows)]
+pub fn active_guid() -> Result<String, String> {
+    powercfg(&["/getactivescheme"]).and_then(|out| {
+        parse_guid(&out).ok_or_else(|| {
+            t(
+                "Nie udało się odczytać aktywnego planu.",
+                "Could not read the active plan.",
+            )
+        })
+    })
+}
+
+/// Is the "High performance" plan available? Many laptops (Modern Standby) hide it.
+#[cfg(windows)]
+pub fn high_performance_available() -> bool {
+    powercfg(&["/list"])
+        .map(|l| l.to_lowercase().contains(HIGH))
+        .unwrap_or(false)
+}
+
+#[cfg(windows)]
+pub fn check() -> CheckResult {
+    let guid = match active_guid() {
+        Ok(g) => g,
         Err(e) => {
             return CheckResult::unknown(
                 ID,
                 title(),
                 CAT,
                 t(
-                    format!("Nie udało się uruchomić powercfg: {e}"),
-                    format!("Could not run powercfg: {e}"),
+                    format!("Błąd powercfg: {e}"),
+                    format!("powercfg error: {e}"),
                 ),
             )
         }
-    };
-    let Some(guid) = parse_guid(&out) else {
-        return CheckResult::unknown(
-            ID,
-            title(),
-            CAT,
-            t(
-                "Nie udało się odczytać aktywnego planu.",
-                "Could not read the active plan.",
-            ),
-        );
     };
     let (status, found) = match guid.as_str() {
         HIGH => (Status::Ok, t("Wysoka wydajność", "High performance")),
@@ -73,6 +91,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: matches!(guid.as_str(), BALANCED | POWER_SAVER) && high_performance_available(),
+        fix: None,
         status,
         found,
         recommendation: match status {

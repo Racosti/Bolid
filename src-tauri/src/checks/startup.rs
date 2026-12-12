@@ -46,6 +46,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         status: if n > 10 { Status::Warn } else { Status::Info },
         found: t(format!("Programów startujących z Windows: {n}"), format!("Apps starting with Windows: {n}")),
         recommendation: if n > 10 {

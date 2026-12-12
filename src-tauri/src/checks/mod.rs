@@ -16,11 +16,11 @@ mod gpu_scheduling;
 mod memory;
 mod memory_integrity;
 mod mouse;
-mod power_plan;
+pub(crate) mod power_plan;
 mod power_source;
 mod startup;
 mod storage;
-mod windowed_games;
+pub(crate) mod windowed_games;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -51,6 +51,11 @@ pub struct CheckResult {
     pub id: &'static str,
     pub title: String,
     pub category: Category,
+    /// Set by the check when RigCheck can fix this itself (with preview and undo).
+    #[serde(skip)]
+    pub fixable: bool,
+    /// What the fix would change, shown to the user before anything happens.
+    pub fix: Option<crate::fixes::FixPreview>,
     pub status: Status,
     /// What RigCheck found on this PC.
     pub found: String,
@@ -73,6 +78,8 @@ impl CheckResult {
             id,
             title,
             category,
+            fixable: false,
+            fix: None,
             status: Status::Unknown,
             found: why.into(),
             recommendation: String::new(),
@@ -96,7 +103,7 @@ impl CheckResult {
 }
 
 pub fn run_all() -> Vec<CheckResult> {
-    vec![
+    let mut results = vec![
         memory::check(),
         storage::check(),
         power_source::check(),
@@ -110,7 +117,11 @@ pub fn run_all() -> Vec<CheckResult> {
         memory_integrity::check(),
         background::check(),
         startup::check(),
-    ]
+    ];
+    for r in &mut results {
+        r.fix = crate::fixes::preview(r);
+    }
+    results
 }
 
 /// Small helper for WMI queries, Windows only.

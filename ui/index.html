@@ -21,8 +21,28 @@
       </div>
     </header>
     <p class="notice" data-i18n-html="notice"></p>
+    <section id="changes" hidden>
+      <div class="changes-head">
+        <h2 data-i18n="changesTitle"></h2>
+        <button id="undo-all" class="secondary" data-i18n="undoAll"></button>
+      </div>
+      <ul id="changes-list"></ul>
+    </section>
     <section id="summary" aria-live="polite"></section>
     <main id="results"></main>
+    <dialog id="confirm">
+      <h2 id="confirm-title"></h2>
+      <table>
+        <tr><th data-i18n="now"></th><td id="confirm-before"></td></tr>
+        <tr><th data-i18n="after"></th><td id="confirm-after"></td></tr>
+      </table>
+      <p id="confirm-note" class="note"></p>
+      <p class="note" data-i18n="undoHint"></p>
+      <div class="dialog-actions">
+        <button id="confirm-cancel" class="secondary" data-i18n="cancel"></button>
+        <button id="confirm-ok" data-i18n="apply"></button>
+      </div>
+    </dialog>
     <script src="main.js"></script>
   </body>
 </html>

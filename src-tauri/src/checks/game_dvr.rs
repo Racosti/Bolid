@@ -23,6 +23,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: background,
+        fix: None,
         status: if background { Status::Warn } else { Status::Ok },
         found: match (background, capture) {
             (true, _) => t("Nagrywanie w tle jest włączone", "Background recording is on"),

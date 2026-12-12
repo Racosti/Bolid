@@ -75,6 +75,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         status,
         found: t(format!("Wykryte karty: {n}"), format!("Graphics adapters found: {n}")),
         recommendation,

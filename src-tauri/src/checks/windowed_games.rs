@@ -22,6 +22,23 @@ pub fn flag(settings: &str, key: &str) -> Option<bool> {
         .map(|(_, v)| v.trim() == "1")
 }
 
+/// Returns `settings` with `key` set to 1/0, keeping every other flag as it was.
+pub fn set_flag(settings: &str, key: &str, on: bool) -> String {
+    let mut parts: Vec<String> = settings
+        .split(';')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .filter(|p| {
+            p.split_once('=')
+                .map(|(k, _)| !k.trim().eq_ignore_ascii_case(key))
+                .unwrap_or(true)
+        })
+        .map(String::from)
+        .collect();
+    parts.push(format!("{key}={}", u8::from(on)));
+    parts.iter().map(|p| format!("{p};")).collect()
+}
+
 #[cfg(windows)]
 pub fn check() -> CheckResult {
     use winreg::enums::HKEY_CURRENT_USER;
@@ -48,6 +65,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: status == Status::Warn,
+        fix: None,
         status,
         found: t(
             format!("Optymalizacje: {}, zmienne odświeżanie (VRR): {}", state(swap), state(vrr)),
@@ -85,5 +104,17 @@ mod tests {
         assert_eq!(flag(s, "VRROptimizeEnable"), Some(false));
         assert_eq!(flag(s, "AutoHDREnable"), None);
         assert_eq!(flag("", "SwapEffectUpgradeEnable"), None);
+    }
+
+    #[test]
+    fn sets_flag_and_keeps_others() {
+        use super::set_flag;
+        let s = "SwapEffectUpgradeEnable=0;VRROptimizeEnable=1;";
+        let out = set_flag(s, "SwapEffectUpgradeEnable", true);
+        assert_eq!(out, "VRROptimizeEnable=1;SwapEffectUpgradeEnable=1;");
+        assert_eq!(
+            set_flag("", "SwapEffectUpgradeEnable", true),
+            "SwapEffectUpgradeEnable=1;"
+        );
     }
 }
