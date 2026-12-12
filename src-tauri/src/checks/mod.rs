@@ -1,0 +1,78 @@
+//! Every check lives in its own module and only *reads* the system.
+//!
+//! Later versions add `apply` and `revert` next to each check. The rule stays
+//! the same: a change is shown to the user before it happens, the previous
+//! value is saved, and one click puts it back.
+
+use serde::Serialize;
+
+mod background;
+mod display;
+mod game_mode;
+mod gpu_scheduling;
+mod memory;
+mod memory_integrity;
+mod power_plan;
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    /// Setting is already good for gaming.
+    Ok,
+    /// Something is probably holding performance back.
+    Warn,
+    /// Useful information, no action needed.
+    Info,
+    /// The check could not read the value (or is not supported here).
+    Unknown,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CheckResult {
+    /// Stable id, used later to apply and revert changes.
+    pub id: &'static str,
+    pub title: String,
+    pub category: &'static str,
+    pub status: Status,
+    /// What RigCheck found on this PC.
+    pub found: String,
+    /// What we recommend, in plain words.
+    pub recommendation: String,
+    /// Why it matters and what the trade-off is. Honest, no "+200 FPS".
+    pub details: String,
+    /// Extra lines (e.g. list of processes or memory modules).
+    pub items: Vec<String>,
+}
+
+impl CheckResult {
+    pub fn unknown(id: &'static str, title: &str, category: &'static str, why: impl Into<String>) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            category,
+            status: Status::Unknown,
+            found: why.into(),
+            recommendation: String::new(),
+            details: String::new(),
+            items: vec![],
+        }
+    }
+}
+
+pub fn run_all() -> Vec<CheckResult> {
+    vec![
+        memory::check(),
+        power_plan::check(),
+        game_mode::check(),
+        gpu_scheduling::check(),
+        display::check(),
+        memory_integrity::check(),
+        background::check(),
+    ]
+}
+
+/// Small helper for WMI queries, Windows only.
+#[cfg(windows)]
+pub(crate) fn wmi() -> Result<wmi::WMIConnection, String> {
+    wmi::WMIConnection::new().map_err(|e| format!("Nie udało się połączyć z WMI: {e}"))
+}
