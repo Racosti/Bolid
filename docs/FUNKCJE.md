@@ -4,7 +4,7 @@ Lista oparta na tym, co robią podobne programy (Razer Cortex, Hone, Process Las
 GameShift) i na poradnikach z 2026 roku. Podzielona uczciwie: co realnie pomaga, co
 jest tylko diagnozą, a czego RigCheck nie będzie robić.
 
-Legenda: ✅ jest w wersji 0.1 (tylko odczyt) · 🔜 planowane z podglądem i cofaniem
+Legenda: ✅ jest w aplikacji · 🔜 planowane
 
 ## 1. Realnie pomaga
 
@@ -13,16 +13,16 @@ Legenda: ✅ jest w wersji 0.1 (tylko odczyt) · 🔜 planowane z podglądem i c
 | Wykrycie RAM bez XMP/EXPO | ✅ wykrywa | Często 5–15% FPS w grach zależnych od CPU | Brak (RigCheck tylko informuje, zmiana w BIOS robi użytkownik) |
 | Wykrycie pamięci jednokanałowej | ✅ wykrywa | Duże różnice na zintegrowanej grafice | Brak |
 | Monitor na 60 Hz zamiast 144 Hz | ✅ wykrywa | Ogromna różnica w płynności | Brak |
-| Tryb gry (Game Mode) | ✅ sprawdza, 🔜 włącza | Mniej przycięć przez aktualizacje w tle | Niskie |
+| Tryb gry (Game Mode) | ✅ sprawdza i włącza | Mniej przycięć przez aktualizacje w tle | Niskie |
 | Sprzętowe planowanie GPU (HAGS) | ✅ sprawdza, 🔜 włącza | Niższe opóźnienia, wymagane do Frame Generation | Niskie, wymaga restartu |
-| Plan zasilania | ✅ sprawdza, 🔜 przełącza na czas gry | Mała na nowych PC, większa na laptopach i starszych CPU | Niskie (więcej prądu, cieplej) |
+| Plan zasilania | ✅ sprawdza i przełącza | Mała na nowych PC, większa na laptopach i starszych CPU | Niskie (więcej prądu, cieplej) |
 | Zamykanie programów w tle | ✅ pokazuje, 🔜 zamyka za zgodą | Zależy od ilości RAM; najwięcej przy 8–16 GB | Niskie, tylko z listy znanych programów |
 | Przestarzały sterownik GPU | ✅ pokazuje wersję, 🔜 porównuje z najnowszą | Czasem duża przy nowych grach | Brak |
 | Laptop na baterii | ✅ wykrywa | Na baterii CPU i GPU dostają często połowę mocy | Brak |
 | Gra na HDD / prawie pełny dysk | ✅ wykrywa | Wolniejsze wczytywanie i przycięcia | Brak |
-| Nagrywanie w tle (Xbox Game Bar) | ✅ sprawdza, 🔜 wyłącza | Trochę mocy GPU i dysku | Niskie |
-| Optymalizacje gier w oknie | ✅ sprawdza, 🔜 włącza | Niższe opóźnienia w oknie bez ramki, Auto HDR, VRR | Niskie |
-| Przyspieszenie myszy | ✅ pokazuje | Nie zmienia FPS, ale celowanie jest powtarzalne | Brak |
+| Nagrywanie w tle (Xbox Game Bar) | ✅ sprawdza i wyłącza | Trochę mocy GPU i dysku | Niskie |
+| Optymalizacje gier w oknie | ✅ sprawdza i włącza | Niższe opóźnienia w oknie bez ramki, Auto HDR, VRR | Niskie |
+| Przyspieszenie myszy | ✅ pokazuje i wyłącza | Nie zmienia FPS, ale celowanie jest powtarzalne | Brak |
 | Programy startujące z Windows | ✅ pokazuje, 🔜 wyłącza za zgodą | Mniej rzeczy w tle przez cały czas | Niskie |
 
 ## 2. Pomysły na kolejne wersje
@@ -54,14 +54,14 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 | Sterownik jądra | Psuje zaufanie i bywa blokowany przez anti-cheaty |
 | „Optymalizacja” TCP/sieci z przepisów z forów | W większości placebo |
 
-## Jak zapewnić, że zmiany są widoczne i łatwe do cofnięcia (wersja 0.2)
+## Jak zapewnić, że zmiany są widoczne i łatwe do cofnięcia
 
-1. Przed każdą zmianą: okno „Co się zmieni” z dokładną wartością przed i po.
-2. Zapis poprzednich wartości w pliku na dysku użytkownika (czytelny JSON).
-3. Punkt przywracania systemu przed pierwszą zmianą.
-4. Przycisk „Cofnij wszystko” na głównym ekranie, zawsze widoczny.
-5. Dziennik zmian z datą i godziną.
-6. Tryb „tylko na czas gry”: zmiany wracają same po zamknięciu gry.
+1. ✅ Przed każdą zmianą: okno „Co się zmieni” z dokładną wartością przed i po.
+2. ✅ Zapis poprzednich wartości w pliku na dysku użytkownika (czytelny JSON).
+3. 🔜 Punkt przywracania systemu przed zmianami wymagającymi administratora (np. HAGS).
+4. ✅ Lista zmian i przycisk „Cofnij wszystko” na głównym ekranie.
+5. ✅ Dziennik zmian z datą i godziną.
+6. 🔜 Tryb „tylko na czas gry”: zmiany wracają same po zamknięciu gry.
 
 ## Jak zdobyć zaufanie
 

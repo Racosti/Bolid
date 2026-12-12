@@ -5,3 +5,5 @@
 - One check per file in `src-tauri/src/checks/`. Windows code goes behind `#[cfg(windows)]` with a `#[cfg(not(windows))]` stub returning `CheckResult::unknown`.
 - Trust rules (do not break them): never change anything without showing it first; every change must save the old value and be revertable; no telemetry; no kernel drivers; never touch BIOS; never recommend lowering security without explaining the trade-off; no inflated FPS claims.
 - Cross-check from Linux: `cargo clippy --target x86_64-pc-windows-gnu --all-targets` in `src-tauri/` (needs `gcc-mingw-w64-x86-64`). Real build and tests run on GitHub Actions (`windows-latest`).
+- Fixes live in `src-tauri/src/fixes/`. A check sets `fixable: true`; `fixes::preview` builds the before/after text; `fixes/windows.rs` applies and returns `Undo` steps; `fixes/store.rs` saves them to `%APPDATA%\RigCheck\changes.json` before reporting success. Only HKCU / per-user settings so far (no admin). Adding a fix = set `fixable` in the check, add a preview arm, add an apply arm returning its `Undo`.
+- Tauri commands are `async` on purpose: WMI must not run on the UI thread.

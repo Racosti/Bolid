@@ -26,6 +26,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         // Deliberately "info": RigCheck never pushes people to lower security.
         status: Status::Info,
         found: if enabled { t("Włączona", "On") } else { t("Wyłączona", "Off") },

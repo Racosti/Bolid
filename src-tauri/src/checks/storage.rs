@@ -72,6 +72,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         status,
         found: t(format!("Wykryte dyski: {}", items.len()), format!("Drives found: {}", items.len())),
         recommendation: rec.join(" "),

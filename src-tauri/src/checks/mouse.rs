@@ -19,6 +19,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: on,
+        fix: None,
         status: Status::Info,
         found: if on {
             t("„Zwiększ precyzję wskaźnika” jest włączone", "\"Enhance pointer precision\" is on")

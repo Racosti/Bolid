@@ -24,6 +24,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: !enabled,
+        fix: None,
         status: if enabled { Status::Ok } else { Status::Warn },
         found: if enabled { t("Włączony", "On") } else { t("Wyłączony", "Off") },
         recommendation: if enabled {

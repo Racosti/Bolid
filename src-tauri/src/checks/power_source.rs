@@ -32,6 +32,8 @@ pub fn check() -> CheckResult {
             id: ID,
             title: title(),
             category: CAT,
+            fixable: false,
+            fix: None,
             status: Status::Ok,
             found: t(
                 "Komputer stacjonarny (brak baterii)",
@@ -49,6 +51,8 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
+        fixable: false,
+        fix: None,
         status: if on_ac { Status::Ok } else { Status::Warn },
         found: if on_ac {
             t(format!("Laptop podłączony do zasilacza ({pct}%)"), format!("Laptop plugged in ({pct}%)"))
