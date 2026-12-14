@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <title>RigCheck</title>
+    <link rel="stylesheet" href="widget.css" />
+  </head>
+  <body data-tauri-drag-region>
+    <div class="top" data-tauri-drag-region>
+      <span class="brand" data-tauri-drag-region>RigCheck</span>
+      <button id="close" title="×">×</button>
+    </div>
+    <table data-tauri-drag-region>
+      <tr data-tauri-drag-region><th data-tauri-drag-region>CPU</th><td id="cpu" data-tauri-drag-region>—</td><td id="cpu-temp" data-tauri-drag-region>—</td></tr>
+      <tr data-tauri-drag-region><th data-tauri-drag-region>GPU</th><td id="gpu" data-tauri-drag-region>—</td><td id="gpu-temp" data-tauri-drag-region>—</td></tr>
+      <tr data-tauri-drag-region><th data-tauri-drag-region>RAM</th><td id="ram" data-tauri-drag-region>—</td><td id="ram-gb" data-tauri-drag-region>—</td></tr>
+      <tr data-tauri-drag-region><th data-tauri-drag-region>VRAM</th><td id="vram" data-tauri-drag-region colspan="2">—</td></tr>
+    </table>
+    <script src="widget.js"></script>
+  </body>
+</html>

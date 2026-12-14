@@ -2,6 +2,7 @@
 //! returns the `Undo` steps that put it back.
 
 use super::{RegVal, Undo};
+use crate::checks::game_priority::{priority, running_game};
 use crate::checks::{power_plan, t, windowed_games};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
@@ -38,6 +39,18 @@ pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
             power_plan::powercfg(&["/setactive", power_plan::HIGH])?;
             Ok(vec![Undo::PowerPlan { guid: previous }])
         }
+        "game_priority" => {
+            let (pid, exe, _) = running_game()
+                .ok_or_else(|| t("Gra nie jest uruchomiona.", "The game is not running."))?;
+            let previous = priority::get(pid).unwrap_or(priority::NORMAL);
+            if !priority::set(pid, priority::HIGH) {
+                return Err(t(
+                    "Windows nie pozwolił zmienić priorytetu (gra może być chroniona przez anti-cheat).",
+                    "Windows did not allow changing the priority (the game may be protected by anti-cheat).",
+                ));
+            }
+            Ok(vec![Undo::Priority { pid, exe, previous }])
+        }
         _ => Err(t(
             "RigCheck nie umie tego naprawić.",
             "RigCheck can't fix this.",
@@ -69,6 +82,26 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                 power_plan::powercfg(&["/setactive", guid])?;
             }
             Undo::Mouse { values } => set_mouse(*values)?,
+            Undo::Priority { pid, exe, previous } => {
+                // Only if the same game is still running; a closed game needs nothing.
+                if process_name(*pid).is_some_and(|n| n.eq_ignore_ascii_case(exe)) {
+                    priority::set(*pid, *previous);
+                }
+            }
+            Undo::Relaunch { exe } => {
+                let name = std::path::Path::new(exe)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_lowercase())
+                    .unwrap_or_default();
+                if !running_names().contains(&name) {
+                    std::process::Command::new(exe).spawn().map_err(|e| {
+                        t(
+                            format!("Nie udało się uruchomić {exe}: {e}"),
+                            format!("Could not start {exe}: {e}"),
+                        )
+                    })?;
+                }
+            }
         }
     }
     Ok(())
@@ -137,4 +170,70 @@ fn set_mouse(mut v: [i32; 3]) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn process_name(pid: u32) -> Option<String> {
+    use sysinfo::{Pid, ProcessesToUpdate, System};
+    let mut sys = System::new().ok()?;
+    let pid = Pid::from_u32(pid);
+    sys.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    sys.process(pid).map(|p| p.name().to_string_lossy().to_string())
+}
+
+fn running_names() -> Vec<String> {
+    use sysinfo::{ProcessesToUpdate, System};
+    let Ok(mut sys) = System::new() else {
+        return vec![];
+    };
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    sys.processes()
+        .values()
+        .map(|p| p.name().to_string_lossy().to_lowercase())
+        .collect()
+}
+
+/// Ask programs to close, like clicking X (no force), so they can save or ask
+/// about unsaved work. Returns undo steps (start again) for the ones that closed,
+/// plus the names that closed and the names still running.
+pub fn close_apps(names: &[String]) -> (Vec<Undo>, Vec<String>, Vec<String>) {
+    use std::os::windows::process::CommandExt;
+    use sysinfo::{ProcessesToUpdate, System};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let Ok(mut sys) = System::new() else {
+        return (vec![], vec![], names.to_vec());
+    };
+    sys.refresh_processes(ProcessesToUpdate::All, true);
+    let exe_of = |name: &str| {
+        sys.processes()
+            .values()
+            .find(|p| p.name().to_string_lossy().eq_ignore_ascii_case(name))
+            .and_then(|p| p.exe().map(|e| e.to_string_lossy().to_string()))
+    };
+    let exes: Vec<(String, Option<String>)> =
+        names.iter().map(|n| (n.clone(), exe_of(n))).collect();
+
+    for name in names {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/IM", name])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+    }
+    std::thread::sleep(std::time::Duration::from_secs(3));
+
+    let running = running_names();
+    let mut undo = vec![];
+    let mut closed = vec![];
+    let mut still = vec![];
+    for (name, exe) in exes {
+        if running.contains(&name) {
+            still.push(name);
+        } else {
+            if let Some(exe) = exe {
+                undo.push(Undo::Relaunch { exe });
+            }
+            closed.push(name);
+        }
+    }
+    (undo, closed, still)
 }

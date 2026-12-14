@@ -22,7 +22,29 @@ const UI = {
     undoAll: "Cofnij wszystko",
     applied: "Zastosowano",
     status: { ok: "W porządku", warn: "Do poprawy", info: "Informacja", unknown: "Nie sprawdzono" },
-    category: { hardware: "Sprzęt", windows: "Windows", graphics: "Grafika", programs: "Programy", security: "Bezpieczeństwo" },
+    category: { hardware: "Sprzęt", windows: "Windows", graphics: "Grafika", programs: "Programy", network: "Sieć", security: "Bezpieczeństwo" },
+    boostTitle: "Optymalizacja na czas gry",
+    boostOff: "Wyłączona. Jednym kliknięciem włącza wszystko, co zwalnia zasoby dla gry.",
+    boostOn: "Włączona. Wyłącz po graniu, a wszystko wróci do poprzedniego stanu.",
+    boostNothing: "Wszystko jest już ustawione. Nie ma czego włączać.",
+    boostEnable: "Włącz…",
+    boostDisable: "Wyłącz i przywróć",
+    boostIntro: "Zaznacz, co ma się zmienić. Odznacz to, czego nie chcesz.",
+    boostUndo: "Po wyłączeniu optymalizacji wszystko wróci do stanu sprzed zmian, a zamknięte programy uruchomią się ponownie.",
+    boostApply: "Włącz",
+    netTitle: "Test połączenia",
+    netHint: "Mierzy ping, skoki pingu i utratę pakietów do routera i dużych serwerów. Trwa kilka sekund.",
+    netRun: "Sprawdź połączenie",
+    netRunning: "Mierzę…",
+    netTarget: "Cel",
+    netAvg: "Ping",
+    netJitter: "Skoki",
+    netLoss: "Utrata",
+    netRange: "Min–max",
+    widgetTitle: "Widget na ekranie",
+    widgetHint: "Małe okienko zawsze na wierzchu: temperatury, użycie CPU, GPU i RAM. Przeciągnij je, gdzie chcesz.",
+    widgetShow: "Pokaż widget",
+    widgetHide: "Ukryj widget",
   },
   en: {
     tagline: "Checks whether your PC is ready for gaming.",
@@ -45,7 +67,29 @@ const UI = {
     undoAll: "Undo all",
     applied: "Applied",
     status: { ok: "Good", warn: "Improve", info: "Info", unknown: "Not checked" },
-    category: { hardware: "Hardware", windows: "Windows", graphics: "Graphics", programs: "Apps", security: "Security" },
+    category: { hardware: "Hardware", windows: "Windows", graphics: "Graphics", programs: "Apps", network: "Network", security: "Security" },
+    boostTitle: "Game optimization",
+    boostOff: "Off. One click turns on everything that frees resources for the game.",
+    boostOn: "On. Switch it off after playing and everything goes back to how it was.",
+    boostNothing: "Everything is already set. Nothing to turn on.",
+    boostEnable: "Turn on…",
+    boostDisable: "Turn off and restore",
+    boostIntro: "Tick what should change. Untick anything you don't want.",
+    boostUndo: "When you switch optimization off, everything goes back to how it was and closed apps start again.",
+    boostApply: "Turn on",
+    netTitle: "Connection test",
+    netHint: "Measures ping, ping spikes and packet loss to your router and big servers. Takes a few seconds.",
+    netRun: "Test connection",
+    netRunning: "Measuring…",
+    netTarget: "Target",
+    netAvg: "Ping",
+    netJitter: "Spikes",
+    netLoss: "Loss",
+    netRange: "Min–max",
+    widgetTitle: "On-screen widget",
+    widgetHint: "A small always-on-top window: temperatures, CPU, GPU and RAM usage. Drag it wherever you like.",
+    widgetShow: "Show widget",
+    widgetHide: "Hide widget",
   },
 };
 
@@ -156,6 +200,7 @@ async function act(fn) {
   } catch (e) {
     setSummary(`${UI[lang].error}: ${e}`);
     await renderChanges();
+    await refreshBoost();
     return;
   }
   await run();
@@ -175,6 +220,110 @@ async function run() {
     busy = false;
   }
   await renderChanges();
+  await refreshBoost();
+  await refreshWidgetBtn();
+}
+
+let boost = { active: false, steps: [] };
+
+async function refreshBoost() {
+  const s = UI[lang];
+  try {
+    boost = await invoke("boost_state", { lang });
+  } catch (e) {
+    setSummary(`${s.error}: ${e}`);
+  }
+  const btn = document.getElementById("boost-btn");
+  document.getElementById("boost-tool").classList.toggle("active", boost.active);
+  btn.classList.toggle("on", boost.active);
+  if (boost.active) {
+    document.getElementById("boost-status").textContent = s.boostOn;
+    btn.textContent = s.boostDisable;
+    btn.disabled = false;
+  } else {
+    document.getElementById("boost-status").textContent = boost.steps.length ? s.boostOff : s.boostNothing;
+    btn.textContent = s.boostEnable;
+    btn.disabled = boost.steps.length === 0;
+  }
+}
+
+function boostClick() {
+  if (boost.active) {
+    act(() => invoke("boost_off", { lang }));
+    return;
+  }
+  const list = document.getElementById("boost-steps");
+  list.replaceChildren();
+  for (const st of boost.steps) {
+    const li = el("li");
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = true;
+    box.value = st.id;
+    const text = el("span");
+    text.append(el("strong", null, st.title));
+    text.append(el("span", "step-detail", `${st.before} → ${st.after}`));
+    if (st.note) text.append(el("span", "step-detail", st.note));
+    label.append(box, text);
+    li.append(label);
+    list.append(li);
+  }
+  const dlg = document.getElementById("boost-dialog");
+  document.getElementById("boost-ok").onclick = () => {
+    const ids = [...list.querySelectorAll("input:checked")].map((b) => b.value);
+    dlg.close();
+    if (ids.length) act(() => invoke("boost_on", { ids, lang }));
+  };
+  dlg.showModal();
+}
+
+async function runNetTest() {
+  const s = UI[lang];
+  const btn = document.getElementById("net-btn");
+  btn.disabled = true;
+  btn.textContent = s.netRunning;
+  try {
+    const res = await invoke("network_test", { lang });
+    document.getElementById("net-verdict").textContent = res.verdict;
+    const rows = document.getElementById("net-rows");
+    rows.replaceChildren();
+    const ms = (v) => (v == null ? "—" : `${Math.round(v)} ms`);
+    for (const r of res.targets) {
+      const tr = el("tr");
+      const loss = el("td", r.loss_pct >= 2 ? "bad" : null, `${Math.round(r.loss_pct)}%`);
+      const jitter = el("td", (r.jitter_ms ?? 0) >= 10 ? "bad" : null, ms(r.jitter_ms));
+      tr.append(
+        el("td", null, `${r.name} (${r.address})`),
+        el("td", null, ms(r.avg_ms)),
+        jitter,
+        loss,
+        el("td", null, r.min_ms == null ? "—" : `${r.min_ms}–${r.max_ms} ms`),
+      );
+      rows.append(tr);
+    }
+    document.getElementById("net-result").hidden = false;
+  } catch (e) {
+    setSummary(`${s.error}: ${e}`);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = s.netRun;
+  }
+}
+
+async function refreshWidgetBtn(open) {
+  if (open === undefined) open = await invoke("widget_open").catch(() => false);
+  const btn = document.getElementById("widget-btn");
+  btn.textContent = open ? UI[lang].widgetHide : UI[lang].widgetShow;
+  btn.classList.toggle("on", open);
+}
+
+async function toggleWidget() {
+  try {
+    await refreshWidgetBtn(await invoke("toggle_widget"));
+  } catch (e) {
+    setSummary(`${UI[lang].error}: ${e}`);
+  }
 }
 
 async function setLang(newLang) {
@@ -191,6 +340,10 @@ async function init() {
   applyStaticText();
   document.getElementById("run").addEventListener("click", run);
   document.getElementById("undo-all").addEventListener("click", () => act(() => invoke("revert_all", { lang })));
+  document.getElementById("boost-btn").addEventListener("click", boostClick);
+  document.getElementById("boost-cancel").addEventListener("click", () => document.getElementById("boost-dialog").close());
+  document.getElementById("net-btn").addEventListener("click", runNetTest);
+  document.getElementById("widget-btn").addEventListener("click", toggleWidget);
   document.getElementById("confirm-cancel").addEventListener("click", () => document.getElementById("confirm").close());
   for (const b of document.querySelectorAll(".lang-btn")) b.addEventListener("click", () => setLang(b.dataset.lang));
   run();
