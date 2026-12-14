@@ -8,6 +8,7 @@
 use crate::checks::{t, CheckResult};
 use serde::{Deserialize, Serialize};
 
+pub mod boost;
 mod store;
 #[cfg(windows)]
 mod windows;
@@ -36,6 +37,10 @@ pub enum Undo {
     PowerPlan { guid: String },
     /// Restore mouse acceleration (threshold1, threshold2, acceleration).
     Mouse { values: [i32; 3] },
+    /// Put a process's CPU priority back, if that process is still running.
+    Priority { pid: u32, exe: String, previous: u32 },
+    /// Start a program again that RigCheck closed for game optimization.
+    Relaunch { exe: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -80,6 +85,13 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
                 "The PC uses more power and a laptop's battery drains faster. Best undone after playing.",
             ),
         ),
+        "game_priority" => (
+            t("Priorytet: Wysoki", "Priority: High"),
+            t(
+                "Działa od razu i znika samo po zamknięciu gry.",
+                "Takes effect immediately and goes away when the game closes.",
+            ),
+        ),
         _ => return None,
     };
     Some(FixPreview {
@@ -91,6 +103,17 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
 
 /// Apply the fix for one check. The previous value is saved before anything changes.
 pub fn apply(check_id: &str) -> Result<Change, String> {
+    // Re-run the checks right now so the preview and the saved "before" are current.
+    let current = crate::checks::run_all()
+        .into_iter()
+        .find(|r| r.id == check_id)
+        .ok_or_else(|| t("Nieznane sprawdzenie.", "Unknown check."))?;
+    apply_result(&current, false)
+}
+
+/// Apply the fix for a fresh check result. `boost` marks changes made by game optimization.
+pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change, String> {
+    let check_id = current.id;
     let mut changes = store::load()?;
     if changes.iter().any(|c| c.check_id == check_id) {
         return Err(t(
@@ -98,12 +121,7 @@ pub fn apply(check_id: &str) -> Result<Change, String> {
             "This change is already applied. Undo it before applying again.",
         ));
     }
-    // Re-run the check right now so the preview and the saved "before" are current.
-    let current = crate::checks::run_all()
-        .into_iter()
-        .find(|r| r.id == check_id)
-        .ok_or_else(|| t("Nieznane sprawdzenie.", "Unknown check."))?;
-    let preview = preview(&current).ok_or_else(|| {
+    let preview = preview(current).ok_or_else(|| {
         t(
             "Tu nie ma nic do naprawienia.",
             "There is nothing to fix here.",
@@ -113,19 +131,26 @@ pub fn apply(check_id: &str) -> Result<Change, String> {
     let undo = apply_platform(check_id)?;
     let change = Change {
         check_id: check_id.to_string(),
-        title: current.title,
+        title: current.title.clone(),
         before: preview.before,
         after: preview.after,
         applied_at: store::now(),
+        boost,
         undo,
     };
-    changes.push(change.clone());
-    store::save(&changes)?;
-    store::log(&format!(
-        "APPLY {check_id}: {} -> {}",
-        change.before, change.after
-    ));
+    record(&mut changes, change.clone())?;
     Ok(change)
+}
+
+/// Save a change that has just been made and log it.
+pub(crate) fn record(changes: &mut Vec<Change>, change: Change) -> Result<(), String> {
+    changes.push(change.clone());
+    store::save(changes)?;
+    store::log(&format!(
+        "APPLY {}: {} -> {}",
+        change.check_id, change.before, change.after
+    ));
+    Ok(())
 }
 
 /// Undo one change.
