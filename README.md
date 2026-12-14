@@ -1,5 +1,9 @@
 # RigCheck
 
+### [⬇️ Pobierz RigCheck dla Windows (instalator .exe)](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe)
+
+Wszystkie wersje: [Releases](https://github.com/Racosti/RigCheck/releases) · Windows 10/11
+
 RigCheck sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
 prostym językiem, co warto poprawić.
 
@@ -51,13 +55,13 @@ Pełna lista pomysłów, z podziałem na to, co działa, a co jest mitem: [docs/
 
 ## Pobieranie (Windows 10/11)
 
-1. Wejdź w zakładkę **[Releases](../../releases/latest)** po prawej stronie repozytorium.
-2. Pobierz plik **`RigCheck_..._x64-setup.exe`** i uruchom go.
+1. Kliknij **[Pobierz RigCheck-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/RigCheck/releases/latest)**.
+2. Uruchom pobrany plik.
 3. Windows może pokazać „System Windows ochronił ten komputer”, bo instalator nie ma jeszcze płatnego podpisu. Kliknij **Więcej informacji → Uruchom mimo to**.
 
 Plik `.msi` to ta sama aplikacja, przydatna dla administratorów. Nowa wersja instalatora pojawia się w Releases sama po każdej zmianie w gałęzi `main` (można też ręcznie: **Actions → Release → Run workflow**).
 
-> **English:** download the latest `*-setup.exe` from the **Releases** page. RigCheck is Windows-only.
+> **English:** [download RigCheck-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe) (always the latest version) or browse the **Releases** page. RigCheck is Windows-only.
 
 ## Dla programistów
 
