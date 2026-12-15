@@ -1,7 +1,7 @@
 # RigCheck – notes for contributors and AI assistants
 
 - Windows-only gaming PC checker. Rust + Tauri 2, plain HTML/JS UI in `ui/` (no bundler, uses `window.__TAURI__`).
-- UI is bilingual (Polish + English). Backend texts use `t("pl", "en")` from `src-tauri/src/i18n.rs`; fixed UI strings live in the `UI` object in `ui/main.js`. Language follows Windows (`sys-locale`) unless the user picks one. Code and comments are English.
+- UI is bilingual (Polish + English). Backend texts use `t("pl", "en")` from `src-tauri/src/i18n.rs`; fixed UI strings live in the `UI` object in `ui/i18n.js`. Language follows Windows (`sys-locale`) unless the user picks one. Code and comments are English.
 - One check per file in `src-tauri/src/checks/`. Windows code goes behind `#[cfg(windows)]` with a `#[cfg(not(windows))]` stub returning `CheckResult::unknown`.
 - Trust rules (do not break them): never change anything without showing it first; every change must save the old value and be revertable; no telemetry; no kernel drivers; never touch BIOS; never recommend lowering security without explaining the trade-off; no inflated FPS claims.
 - Cross-check from Linux: `cargo clippy --target x86_64-pc-windows-gnu --all-targets` in `src-tauri/` (needs `gcc-mingw-w64-x86-64`). Real build and tests run on GitHub Actions (`windows-latest`).
@@ -10,3 +10,5 @@
 - "Game optimization" (`fixes/boost.rs`) applies several fixes at once, marked `boost: true` in changes.json, and closes known background apps with a normal close request (never force); switching off reverts them and relaunches the closed apps.
 - `nettest.rs` is the only code that touches the network: ICMP ping, only when the user clicks. `hw.rs` feeds the always-on-top widget (`ui/widget.html`); readers live on one worker thread.
 - Releases: `.github/workflows/release.yml` publishes the Windows installer to GitHub Releases on every push to `main`; bump the version in `tauri.conf.json`, `Cargo.toml` and `package.json` for a new release.
+- UI: sidebar pages in `ui/index.html` (one `<section class="page">` each), logic in `ui/main.js`, one shared confirm dialog `ask()`. Every page must fit the window (lists scroll inside their own box). Icons are SVG files in `ui/icons/` used as CSS masks (CSP forbids data: URLs).
+- Cleanup tools (v0.4): `cleaner.rs` (fixed list of temp/cache folders, size preview, files in use skipped, links never followed; deleting cache is the one deliberate non-revertable action, the UI says so before and it is logged), `autostart.rs` (Task Manager's StartupApproved flag, HKCU only, recorded via `fixes::apply_reg_change` so it is undoable), `programs.rs` (runs the program's own UninstallString, looked up by id at click time), `disk.rs` (read-only usage scan of the user folder). `shell.rs` starts programs via ShellExecute and only opens Windows pages from a fixed list.

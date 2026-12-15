@@ -48,6 +48,7 @@ pub enum Undo {
 pub enum RegVal {
     Dword(u32),
     String(String),
+    Binary(Vec<u8>),
 }
 
 /// What the fix for a check would do, or None if RigCheck can't fix it itself.
@@ -184,6 +185,49 @@ pub fn revert_all() -> Result<(), String> {
 
 pub fn list() -> Result<Vec<Change>, String> {
     store::load()
+}
+
+/// Is a change with this id recorded (and not undone yet)?
+pub(crate) fn is_applied(id: &str) -> bool {
+    store::load().is_ok_and(|c| c.iter().any(|c| c.check_id == id))
+}
+
+/// Append a line to RigCheck's log file.
+pub(crate) fn log(line: &str) {
+    store::log(line)
+}
+
+/// Write one value under HKEY_CURRENT_USER as a recorded change that can be
+/// undone from the list of changes. Used by the startup manager.
+#[cfg(windows)]
+pub(crate) fn apply_reg_change(
+    id: &str,
+    title: String,
+    before: String,
+    after: String,
+    path: &str,
+    name: &str,
+    value: RegVal,
+) -> Result<Change, String> {
+    let mut changes = store::load()?;
+    if changes.iter().any(|c| c.check_id == id) {
+        return Err(t(
+            "Ta zmiana jest już zastosowana. Cofnij ją, zanim zastosujesz ponownie.",
+            "This change is already applied. Undo it before applying again.",
+        ));
+    }
+    let undo = windows::set_value(path, name, value)?;
+    let change = Change {
+        check_id: id.to_string(),
+        title,
+        before,
+        after,
+        applied_at: store::now(),
+        boost: false,
+        undo: vec![undo],
+    };
+    record(&mut changes, change.clone())?;
+    Ok(change)
 }
 
 #[cfg(windows)]

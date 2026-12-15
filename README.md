@@ -7,13 +7,26 @@ Wszystkie wersje: [Releases](https://github.com/Racosti/RigCheck/releases) · Wi
 RigCheck sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
 prostym językiem, co warto poprawić.
 
-**RigCheck nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia na listę „Zmiany wprowadzone przez RigCheck”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
+**RigCheck nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia do „Historii zmian”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
 
 Co RigCheck umie naprawić sam: Tryb gry, nagrywanie w tle, optymalizacje gier w oknie, przyspieszenie myszy, plan zasilania, priorytet uruchomionej gry. Wszystko to są ustawienia Twojego konta, więc nie trzeba uprawnień administratora. Poprzednie wartości są zapisane w czytelnym pliku `%APPDATA%\RigCheck\changes.json`, a historia w `log.txt` obok.
 
-Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest w prawym górnym rogu.
+Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest na dole menu po lewej.
 
 > **English:** RigCheck checks whether your Windows PC is ready for gaming and explains in plain words what to improve. It changes nothing without your OK: every fix shows a before/after preview, saves the old value and can be undone one by one or all at once. The app is available in Polish and English and follows your Windows language.
+
+## Wygląd
+
+Menu po lewej (Pulpit, Sprawdzenie, Czyszczenie, Autostart, Programy, Dysk, Sieć, Historia zmian). Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
+
+## Porządki (w stylu CCleanera, wersja 0.4)
+
+- **Czyszczenie**: pliki tymczasowe (tylko starsze niż 24 h), raporty błędów i zrzuty awarii, pamięć podręczna Windows, pamięć podręczna przeglądarek (Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Firefox), Discorda i przeglądarki Steam, pamięć shaderów (domyślnie odznaczona) i Kosz (domyślnie odznaczony). Najpierw widzisz rozmiar każdej grupy, zaznaczasz, co usunąć, i potwierdzasz. Hasła, historia, ciasteczka i zakładki zostają. Pliki w użyciu są pomijane, a skróty/łącza do innych folderów nigdy nie są śledzone. Każde czyszczenie trafia do `log.txt`. Usuniętej pamięci podręcznej nie da się przywrócić, ale programy odtwarzają ją same, i aplikacja mówi to przed czyszczeniem.
+- **Autostart**: lista programów startujących z Windows (rejestr i folder Autostart) z przełącznikiem przy każdym. Wyłączenie działa dokładnie jak w Menedżerze zadań (program zostaje, tylko nie startuje), poprzednia wartość jest zapisana i zmianę cofniesz w Historii zmian. Programy „dla wszystkich użytkowników” wymagają administratora, więc są pokazane z odnośnikiem do Menedżera zadań.
+- **Programy**: zainstalowane programy z rozmiarem i datą, wyszukiwarka, sortowanie (największe, nazwa, najnowsze). „Odinstaluj…” uruchamia własny deinstalator programu, ten sam, którego używają Ustawienia Windows.
+- **Dysk**: zajętość każdego dysku i analiza Twojego folderu użytkownika: największe foldery i pliki ponad 100 MB z przyciskiem „Pokaż” w Eksploratorze. RigCheck niczego tu nie usuwa.
+
+Czego RigCheck świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza komputera, a może coś zepsuć) i „czyszczenia RAM”.
 
 ## Narzędzia
 
