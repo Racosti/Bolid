@@ -18,6 +18,11 @@ const BOOST_FIXES: &[&str] = &[
 ];
 
 pub const CLOSE_APPS: &str = "close_apps";
+pub const CLOSE_BROWSERS: &str = "close_browsers";
+
+/// Browsers don't ask before closing open tabs, so closing them is a separate,
+/// unticked step.
+const BROWSERS: &[&str] = &["chrome.exe", "msedge.exe", "firefox.exe", "opera.exe", "brave.exe"];
 
 /// Launchers are never closed: a running game may need them.
 const KEEP_RUNNING: &[&str] = &["epicgameslauncher.exe", "eadesktop.exe", "ubisoftconnect.exe"];
@@ -29,6 +34,8 @@ pub struct BoostStep {
     pub before: String,
     pub after: String,
     pub note: String,
+    /// Ticked when the list opens.
+    pub default_on: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -38,7 +45,12 @@ pub struct BoostState {
     pub steps: Vec<BoostStep>,
 }
 
-/// Programs from the "background apps" list that are running and may be closed.
+/// Programs from the "background apps" list that are running and may be
+/// closed: (other apps, browsers).
+fn closable() -> (Vec<String>, Vec<String>) {
+    closable_apps().into_iter().partition(|n| !BROWSERS.contains(&n.as_str()))
+}
+
 fn closable_apps() -> Vec<String> {
     use sysinfo::{ProcessesToUpdate, System};
     let Ok(mut sys) = System::new() else {
@@ -68,10 +80,11 @@ fn plan(results: &[CheckResult], changes: &[Change]) -> Vec<BoostStep> {
                 before: f.before.clone(),
                 after: f.after.clone(),
                 note: f.note.clone(),
+                default_on: true,
             })
         })
         .collect();
-    let apps = closable_apps();
+    let (apps, browsers) = closable();
     if !apps.is_empty() && !applied(CLOSE_APPS) {
         steps.push(BoostStep {
             id: CLOSE_APPS.into(),
@@ -85,6 +98,23 @@ fn plan(results: &[CheckResult], changes: &[Change]) -> Vec<BoostStep> {
                 "Programy dostaną prośbę o zamknięcie, tak jak po kliknięciu X, więc zapytają o niezapisane pliki. Po wyłączeniu optymalizacji RigCheck uruchomi je ponownie.",
                 "Apps get a normal close request, like clicking X, so they will ask about unsaved files. When you switch optimization off, RigCheck starts them again.",
             ),
+            default_on: true,
+        });
+    }
+    if !browsers.is_empty() && !applied(CLOSE_BROWSERS) {
+        steps.push(BoostStep {
+            id: CLOSE_BROWSERS.into(),
+            title: t("Zamknij przeglądarki", "Close web browsers"),
+            before: t(
+                format!("Uruchomione: {}", browsers.join(", ")),
+                format!("Running: {}", browsers.join(", ")),
+            ),
+            after: t("Zamknięte", "Closed"),
+            note: t(
+                "Domyślnie odznaczone. Przeglądarka zamknie się bez pytania o otwarte karty, a niewysłane formularze przepadną. Po wyłączeniu optymalizacji RigCheck uruchomi ją ponownie, ale karty wrócą tylko, jeśli przeglądarka ma włączone przywracanie sesji.",
+                "Unticked by default. The browser closes without asking about open tabs, and unsent forms are lost. When you switch optimization off, RigCheck starts it again, but tabs only come back if the browser is set to restore the session.",
+            ),
+            default_on: false,
         });
     }
     steps
@@ -100,6 +130,7 @@ pub fn remember(results: &[CheckResult]) {
 }
 
 pub fn state() -> Result<BoostState, String> {
+    super::prune_finished();
     let changes = store::load()?;
     let last = LAST.lock().map(|l| l.clone()).unwrap_or_default();
     let results = if last.is_empty() { run_all() } else { last };
@@ -115,7 +146,9 @@ pub fn on(ids: &[String]) -> Result<(), String> {
     let mut errors = vec![];
     for id in ids {
         let outcome = if id == CLOSE_APPS {
-            close_apps()
+            close_apps(false)
+        } else if id == CLOSE_BROWSERS {
+            close_apps(true)
         } else if let Some(r) = results.iter().find(|r| r.id == id && BOOST_FIXES.contains(&r.id)) {
             super::apply_result(r, true).map(|_| ())
         } else {
@@ -149,8 +182,9 @@ pub fn off() -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn close_apps() -> Result<(), String> {
-    let apps = closable_apps();
+fn close_apps(browsers: bool) -> Result<(), String> {
+    let (others, found_browsers) = closable();
+    let apps = if browsers { found_browsers } else { others };
     if apps.is_empty() {
         return Ok(());
     }
@@ -175,8 +209,12 @@ fn close_apps() -> Result<(), String> {
     super::record(
         &mut changes,
         Change {
-            check_id: CLOSE_APPS.into(),
-            title: t("Zamknięte programy w tle", "Closed background apps"),
+            check_id: if browsers { CLOSE_BROWSERS } else { CLOSE_APPS }.into(),
+            title: if browsers {
+                t("Zamknięte przeglądarki", "Closed web browsers")
+            } else {
+                t("Zamknięte programy w tle", "Closed background apps")
+            },
             before: t(
                 format!("Uruchomione: {}", apps.join(", ")),
                 format!("Running: {}", apps.join(", ")),
@@ -190,7 +228,7 @@ fn close_apps() -> Result<(), String> {
 }
 
 #[cfg(not(windows))]
-fn close_apps() -> Result<(), String> {
+fn close_apps(_browsers: bool) -> Result<(), String> {
     Err(t(
         "Zamykanie programów działa tylko w Windows.",
         "Closing apps only works on Windows.",
