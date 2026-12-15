@@ -1,6 +1,6 @@
 [package]
 name = "rigcheck"
-version = "0.5.1"
+version = "0.6.0"
 description = "RigCheck: transparent, reversible gaming PC checks for Windows"
 edition = "2021"
 license = "MIT"
@@ -29,6 +29,7 @@ windows-sys = { version = "0.101", features = [
   "Win32_Networking_WinSock",
   "Win32_System_Performance",
   "Win32_System_Registry",
+  "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",

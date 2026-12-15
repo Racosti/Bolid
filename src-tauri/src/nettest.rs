@@ -152,7 +152,7 @@ pub fn run() -> Result<NetTest, String> {
 
 /// Default gateway of the connected network adapter, from WMI.
 #[cfg(windows)]
-fn default_gateway() -> Option<std::net::Ipv4Addr> {
+pub(crate) fn default_gateway() -> Option<std::net::Ipv4Addr> {
     use serde::Deserialize;
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
