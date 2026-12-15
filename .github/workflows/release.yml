@@ -1,0 +1,67 @@
+name: Release
+
+# Builds the Windows installer and publishes it on the Releases page, so anyone
+# with access can download it without going into Actions.
+# Runs on every change to main (updates the release for the current version)
+# and can be started by hand: Actions → Release → Run workflow.
+# A new version number in src-tauri/tauri.conf.json makes a new release.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install Tauri CLI
+        run: npm ci
+
+      - name: Tests
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Build installer
+        run: npx tauri build
+
+      - name: Publish to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          TAG="v$VERSION"
+          # A copy with a fixed name, so the README can link straight to the latest installer.
+          cp src-tauri/target/release/bundle/nsis/*-setup.exe RigCheck-setup.exe
+          FILES="RigCheck-setup.exe $(ls src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi)"
+          NOTES="Instalator Windows: pobierz plik RigCheck-setup.exe i uruchom go. Plik .msi to ta sama aplikacja dla administratorów.
+
+          Windows installer: download RigCheck-setup.exe and run it. The .msi is the same app for admins.
+
+          Commit: $GITHUB_SHA"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" $FILES --clobber
+          else
+            gh release create "$TAG" $FILES --title "RigCheck $VERSION" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi

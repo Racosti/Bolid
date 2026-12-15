@@ -8,16 +8,19 @@ use serde::Serialize;
 
 pub(crate) use crate::i18n::t;
 
-mod background;
+pub(crate) mod background;
 mod display;
 mod game_dvr;
+pub(crate) mod game_priority;
 mod game_mode;
 mod gpu_scheduling;
 mod memory;
 mod memory_integrity;
 mod mouse;
+mod network;
 pub(crate) mod power_plan;
 mod power_source;
+mod ram_usage;
 mod startup;
 mod storage;
 pub(crate) mod windowed_games;
@@ -42,6 +45,7 @@ pub enum Category {
     Windows,
     Graphics,
     Programs,
+    Network,
     Security,
 }
 
@@ -105,6 +109,7 @@ impl CheckResult {
 pub fn run_all() -> Vec<CheckResult> {
     let mut results = vec![
         memory::check(),
+        ram_usage::check(),
         storage::check(),
         power_source::check(),
         power_plan::check(),
@@ -113,9 +118,11 @@ pub fn run_all() -> Vec<CheckResult> {
         gpu_scheduling::check(),
         windowed_games::check(),
         display::check(),
+        network::check(),
         mouse::check(),
         memory_integrity::check(),
         background::check(),
+        game_priority::check(),
         startup::check(),
     ];
     for r in &mut results {

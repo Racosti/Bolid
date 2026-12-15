@@ -14,7 +14,7 @@ fn title() -> String {
 
 /// Apps that are usually safe to close before playing. Lower-case exe names.
 /// Discord, Steam etc. are deliberately NOT here: gamers use them while playing.
-const KNOWN_OPTIONAL: &[&str] = &[
+pub(crate) const KNOWN_OPTIONAL: &[&str] = &[
     "onedrive.exe",
     "teams.exe",
     "ms-teams.exe",

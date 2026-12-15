@@ -14,6 +14,9 @@ pub struct Change {
     pub after: String,
     /// Unix time in seconds.
     pub applied_at: u64,
+    /// Made by "Game optimization" (switched off together).
+    #[serde(default)]
+    pub boost: bool,
     pub undo: Vec<Undo>,
 }
 
@@ -84,6 +87,7 @@ mod tests {
             before: "Off".into(),
             after: "On".into(),
             applied_at: 1,
+            boost: false,
             undo: vec![
                 Undo::RegValue {
                     path: r"Software\Microsoft\GameBar".into(),
