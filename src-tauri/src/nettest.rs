@@ -172,6 +172,16 @@ fn default_gateway() -> Option<std::net::Ipv4Addr> {
 /// Send `count` ICMP echo requests, ~50 ms apart. None = no reply within 1 s.
 #[cfg(windows)]
 fn ping_many(ip: std::net::Ipv4Addr, count: usize) -> Vec<Option<u32>> {
+    let mut sent = 0;
+    ping_loop(ip, || {
+        sent += 1;
+        sent > count
+    })
+}
+
+/// Ping ~50 ms apart until `done()` says stop (checked before every ping).
+#[cfg(windows)]
+fn ping_loop(ip: std::net::Ipv4Addr, mut done: impl FnMut() -> bool) -> Vec<Option<u32>> {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         IcmpCloseHandle, IcmpCreateFile, IcmpSendEcho, ICMP_ECHO_REPLY,
@@ -181,13 +191,22 @@ fn ping_many(ip: std::net::Ipv4Addr, count: usize) -> Vec<Option<u32>> {
     // SAFETY: plain Win32 call, the handle is closed below.
     let handle = unsafe { IcmpCreateFile() };
     if handle == INVALID_HANDLE_VALUE {
-        return vec![None; count];
+        let mut out = vec![];
+        while !done() {
+            out.push(None);
+        }
+        return out;
     }
     // IcmpSendEcho wants the address in network byte order.
     let dest = u32::from_ne_bytes(ip.octets());
     let payload = [0x52u8; 32];
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
+    let mut out = Vec::new();
+    let mut first = true;
+    while !done() {
+        if !first {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        first = false;
         // Room for one reply, its data and the 8 bytes of an ICMP error, as the docs require.
         let mut buf = [0u8; std::mem::size_of::<ICMP_ECHO_REPLY>() + 32 + 8 + 16];
         // SAFETY: buffers are valid for the sizes passed; the handle is open.
@@ -211,13 +230,197 @@ fn ping_many(ip: std::net::Ipv4Addr, count: usize) -> Vec<Option<u32>> {
             None
         };
         out.push(rtt);
-        if i + 1 < count {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
     }
     // SAFETY: handle came from IcmpCreateFile.
     unsafe { IcmpCloseHandle(handle) };
     out
+}
+
+/* ---------- Ping under load ("bufferbloat") ---------- */
+
+/// Seconds per phase: idle, download, upload.
+pub const LOAD_SECS: u64 = 8;
+/// Caps so a very fast line does not burn through data: about 500 MB in total.
+pub const DOWN_CAP: u64 = 400_000_000;
+pub const UP_CAP: u64 = 100_000_000;
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LoadPhase {
+    pub ping_ms: Option<f64>,
+    pub loss_pct: f64,
+    pub mbps: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LoadedTest {
+    pub idle: LoadPhase,
+    pub download: LoadPhase,
+    pub upload: LoadPhase,
+    /// Extra delay when the line is busy, in ms (worse of download/upload).
+    pub added_ms: Option<f64>,
+    /// "A+", "A" … "F", like the Waveform bufferbloat test.
+    pub grade: String,
+    pub verdict: String,
+    pub bytes_used: u64,
+}
+
+/// Median of the replies (robust against single spikes).
+pub fn median(rtts: &[Option<u32>]) -> Option<f64> {
+    let mut v: Vec<u32> = rtts.iter().flatten().copied().collect();
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_unstable();
+    let m = v.len() / 2;
+    Some(if v.len().is_multiple_of(2) { (v[m - 1] + v[m]) as f64 / 2.0 } else { v[m] as f64 })
+}
+
+pub fn phase(rtts: &[Option<u32>], bytes: u64, secs: f64) -> LoadPhase {
+    let sent = rtts.len();
+    let lost = rtts.iter().filter(|r| r.is_none()).count();
+    LoadPhase {
+        ping_ms: median(rtts),
+        loss_pct: if sent == 0 { 0.0 } else { 100.0 * lost as f64 / sent as f64 },
+        mbps: (bytes > 0 && secs > 0.0).then(|| bytes as f64 * 8.0 / secs / 1_000_000.0),
+    }
+}
+
+/// Grade by the extra delay under load (Waveform's scale).
+pub fn grade(added_ms: f64) -> &'static str {
+    match added_ms {
+        a if a < 5.0 => "A+",
+        a if a < 30.0 => "A",
+        a if a < 60.0 => "B",
+        a if a < 200.0 => "C",
+        a if a < 400.0 => "D",
+        _ => "F",
+    }
+}
+
+pub fn loaded_verdict(idle: &LoadPhase, down: &LoadPhase, up: &LoadPhase) -> (Option<f64>, String, String) {
+    let Some(base) = idle.ping_ms else {
+        return (
+            None,
+            "?".into(),
+            t("Serwer testowy nie odpowiada na ping, więc nie da się zmierzyć opóźnienia.", "The test server doesn't answer ping, so the delay can't be measured."),
+        );
+    };
+    // A phase where most pings were lost counts as very bad.
+    let worst = |p: &LoadPhase| if p.loss_pct >= 50.0 { Some(1000.0) } else { p.ping_ms.map(|v| (v - base).max(0.0)) };
+    let added = [worst(down), worst(up)].into_iter().flatten().reduce(f64::max).unwrap_or(0.0);
+    let g = grade(added);
+    let text = match g {
+        "A+" | "A" => t(
+            format!("Gdy łącze jest zajęte, ping rośnie tylko o {added:.0} ms. Granie, gdy ktoś w domu pobiera lub ogląda filmy, nie powinno lagować."),
+            format!("When the line is busy, ping only rises by {added:.0} ms. Playing while someone downloads or streams should not lag."),
+        ),
+        "B" | "C" => t(
+            format!("Gdy łącze jest zajęte, ping rośnie o {added:.0} ms. Jeśli ktoś w domu pobiera lub streamuje, poczujesz lagi. Pomaga włączenie w routerze funkcji SQM, Smart QoS albo „priorytet dla gier” (nazwy zależą od routera). Kabel zamiast Wi-Fi też pomaga."),
+            format!("When the line is busy, ping rises by {added:.0} ms. If someone at home downloads or streams, you'll feel lag. Turning on SQM, Smart QoS or \"gaming priority\" in the router helps (names vary). A cable instead of Wi-Fi helps too."),
+        ),
+        _ => t(
+            format!("Gdy łącze jest zajęte, ping rośnie aż o {added:.0} ms (tzw. bufferbloat). To typowa przyczyna lagów, „gdy ktoś ogląda Netflixa”. Włącz w routerze SQM / Smart QoS i ustaw limit nieco poniżej prędkości łącza. Jeśli router tego nie ma, zapytaj dostawcę internetu albo rozważ inny router."),
+            format!("When the line is busy, ping rises by as much as {added:.0} ms (bufferbloat). It's the classic cause of lag \"when someone watches Netflix\". Turn on SQM / Smart QoS in the router and set the limit a bit below your line speed. If the router can't, ask your provider or consider another router."),
+        ),
+    };
+    (Some(added), g.to_string(), text)
+}
+
+#[cfg(windows)]
+pub fn run_loaded() -> Result<LoadedTest, String> {
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let target = std::net::Ipv4Addr::new(1, 1, 1, 1);
+    let secs = Duration::from_secs(LOAD_SECS);
+    let ping_for = |d: Duration| {
+        let end = Instant::now() + d;
+        ping_loop(target, || Instant::now() >= end)
+    };
+
+    // 1) Idle.
+    let idle_rtts = ping_for(Duration::from_secs(4));
+
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(Duration::from_secs(LOAD_SECS + 5)))
+        .build()
+        .new_agent();
+    let run_phase = |upload: bool| -> (Vec<Option<u32>>, u64, f64) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let bytes = Arc::new(AtomicU64::new(0));
+        let start = Instant::now();
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                let (stop, bytes, agent) = (stop.clone(), bytes.clone(), agent.clone());
+                std::thread::spawn(move || {
+                    let cap = if upload { UP_CAP } else { DOWN_CAP };
+                    let chunk = vec![0u8; 4_000_000];
+                    while !stop.load(Ordering::Relaxed) && bytes.load(Ordering::Relaxed) < cap {
+                        if upload {
+                            if agent.post("https://speed.cloudflare.com/__up").send(&chunk[..]).is_err() {
+                                break;
+                            }
+                            bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
+                        } else {
+                            let Ok(mut r) = agent.get("https://speed.cloudflare.com/__down?bytes=50000000").call() else { break };
+                            let mut reader = r.body_mut().as_reader();
+                            let mut buf = vec![0u8; 64 * 1024];
+                            loop {
+                                if stop.load(Ordering::Relaxed) {
+                                    break;
+                                }
+                                match std::io::Read::read(&mut reader, &mut buf) {
+                                    Ok(0) | Err(_) => break,
+                                    Ok(n) => {
+                                        bytes.fetch_add(n as u64, Ordering::Relaxed);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                })
+            })
+            .collect();
+        // Let the line fill up for a second, then measure.
+        std::thread::sleep(Duration::from_secs(1));
+        let rtts = ping_for(secs - Duration::from_secs(1));
+        stop.store(true, Ordering::Relaxed);
+        let elapsed = start.elapsed().as_secs_f64();
+        let total = bytes.load(Ordering::Relaxed);
+        for w in workers {
+            let _ = w.join();
+        }
+        (rtts, total, elapsed)
+    };
+
+    let (down_rtts, down_bytes, down_secs) = run_phase(false);
+    if down_bytes == 0 {
+        return Err(t(
+            "Nie udało się pobrać danych testowych z speed.cloudflare.com (brak internetu albo zapora blokuje RigCheck).",
+            "Could not download test data from speed.cloudflare.com (no internet, or a firewall blocks RigCheck).",
+        ));
+    }
+    let (up_rtts, up_bytes, up_secs) = run_phase(true);
+
+    let idle = phase(&idle_rtts, 0, 0.0);
+    let download = phase(&down_rtts, down_bytes, down_secs);
+    let upload = phase(&up_rtts, up_bytes, up_secs);
+    let (added_ms, grade, verdict) = loaded_verdict(&idle, &download, &upload);
+    Ok(LoadedTest {
+        idle,
+        download,
+        upload,
+        added_ms,
+        grade,
+        verdict,
+        bytes_used: down_bytes + up_bytes,
+    })
+}
+
+#[cfg(not(windows))]
+pub fn run_loaded() -> Result<LoadedTest, String> {
+    Err(t("Ten test działa tylko w Windows.", "This test only works on Windows."))
 }
 
 #[cfg(test)]
@@ -250,5 +453,26 @@ mod tests {
         let good = summarize("g".into(), "8.8.8.8".into(), &[Some(15), Some(16), Some(15)]);
         assert!(verdict(Some(&bad), std::slice::from_ref(&good)).contains("Wi-Fi"));
         assert!(verdict(Some(&good), std::slice::from_ref(&good)).contains("looks good"));
+    }
+
+    #[test]
+    fn grades_bufferbloat() {
+        crate::i18n::set_language("en");
+        assert_eq!(median(&[Some(10), Some(30), None, Some(20)]), Some(20.0));
+        assert_eq!(median(&[Some(10), Some(20)]), Some(15.0));
+        assert_eq!(grade(3.0), "A+");
+        assert_eq!(grade(45.0), "B");
+        assert_eq!(grade(500.0), "F");
+        let idle = phase(&[Some(15), Some(15), Some(16)], 0, 0.0);
+        let down = phase(&[Some(95), Some(100), Some(105)], 100_000_000, 8.0);
+        let up = phase(&[Some(20), Some(22), Some(20)], 10_000_000, 8.0);
+        assert_eq!(down.mbps, Some(100.0));
+        let (added, g, text) = loaded_verdict(&idle, &down, &up);
+        assert_eq!(added, Some(85.0));
+        assert_eq!(g, "C");
+        assert!(text.contains("SQM"));
+        let lost = phase(&[None, None, Some(30)], 1, 1.0);
+        assert_eq!(loaded_verdict(&idle, &lost, &up).1, "F");
+        assert_eq!(loaded_verdict(&phase(&[None], 0, 0.0), &down, &up).1, "?");
     }
 }

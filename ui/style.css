@@ -271,3 +271,35 @@ dialog h2 { font-size: 17px; margin-bottom: 10px; }
 .wbtn .r2 { display: none; }
 body.maximized #win-max rect { transform: translate(0, 1.5px) scale(0.8); transform-origin: 0 100%; }
 body.maximized #win-max .r2 { display: inline; }
+
+/* v0.5: games, smoothness test, crashes, load test, forum report */
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
+.grade { font: 700 22px/1 var(--cond); padding: 4px 10px; border-radius: 6px; border: 1px solid var(--line); }
+.grade.ok { color: var(--green); border-color: oklch(0.5 0.1 150 / 0.6); }
+.grade.warn { color: var(--amber); border-color: oklch(0.5 0.08 75 / 0.6); }
+.grade.bad { color: var(--bad); border-color: oklch(0.5 0.12 25 / 0.6); }
+.perf { flex: none; }
+.perf .card-title { align-items: flex-start; }
+.perf .card-title .sub { max-width: 80ch; text-wrap: pretty; }
+.perf-body { display: flex; flex-direction: column; gap: 8px; }
+.readouts { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.readout { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.readout b { font: 700 22px/1 var(--cond); font-variant-numeric: tabular-nums; color: var(--green); }
+.readout span { font: 600 11px var(--cond); color: var(--faint); letter-spacing: 0.04em; text-transform: uppercase; }
+.readout.warn b { color: var(--amber); }
+.perf-notes { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; max-height: 96px; overflow-y: auto; user-select: text; }
+.perf-notes .perf-meta { list-style: none; margin-left: -18px; color: var(--faint); font-size: 12px; }
+#perf-compare { margin: 0; color: var(--text); }
+#perf-compare:empty { display: none; }
+.hints { flex: none; border-left: 3px solid var(--amber); }
+.hints ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; user-select: text; }
+.rows .led { flex: none; }
+.rows .tag.ok, .tag.ok { color: var(--green); border-color: oklch(0.5 0.1 150 / 0.6); }
+textarea.report {
+  width: 100%; height: 300px; resize: vertical; font: 12.5px/1.45 Consolas, "Cascadia Mono", monospace; color: var(--text);
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; user-select: text;
+}
+@media (max-width: 1040px) {
+  .readouts { grid-template-columns: repeat(3, 1fr); }
+}
+#games-list, #crash-list { min-height: 190px; }
