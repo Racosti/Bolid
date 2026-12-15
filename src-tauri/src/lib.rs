@@ -1,14 +1,18 @@
 mod autostart;
 mod checks;
 mod cleaner;
+mod crashes;
 mod disk;
 mod fixes;
+mod gameperf;
+mod games;
 mod hw;
 mod i18n;
 mod leftovers;
 mod nettest;
 mod programs;
 mod shell;
+mod specs;
 
 use checks::CheckResult;
 use fixes::Change;
@@ -167,6 +171,60 @@ async fn open_windows(page: String, lang: String) -> Result<(), String> {
     shell::open(file, args)
 }
 
+/// Installed games (Steam, Epic, GOG), their drive and graphics card setting.
+#[tauri::command]
+async fn games_list(lang: String) -> games::Games {
+    i18n::set_language(&lang);
+    games::list()
+}
+
+/// Which exe would be set to the powerful graphics card, before and after.
+#[tauri::command]
+async fn game_gpu_preview(id: String, lang: String) -> Result<games::GpuPreview, String> {
+    i18n::set_language(&lang);
+    games::gpu_preview(&id)
+}
+
+/// Run the game on the powerful graphics card (recorded, undoable).
+#[tauri::command]
+async fn game_gpu_set(id: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    games::set_high_performance(&id)
+}
+
+/// Crashes, blue screens, sudden restarts and hardware errors from Windows' logs.
+#[tauri::command]
+async fn crashes_scan(lang: String) -> Result<crashes::Report, String> {
+    i18n::set_language(&lang);
+    crashes::scan()
+}
+
+/// Measure the running game: FPS (PresentMon, asks for admin) and throttling.
+#[tauri::command]
+async fn perf_measure(app: tauri::AppHandle, lang: String) -> Result<gameperf::Measurement, String> {
+    i18n::set_language(&lang);
+    let pm = app.path().resource_dir().ok().map(|d| d.join("bin").join("PresentMon.exe"));
+    gameperf::measure(pm)
+}
+
+#[tauri::command]
+async fn perf_history() -> Vec<gameperf::Measurement> {
+    gameperf::history()
+}
+
+/// Ping while the line is busy (bufferbloat). Uses up to ~500 MB, only on click.
+#[tauri::command]
+async fn network_loaded_test(lang: String) -> Result<nettest::LoadedTest, String> {
+    i18n::set_language(&lang);
+    nettest::run_loaded()
+}
+
+/// Specs for the forum report.
+#[tauri::command]
+async fn specs() -> specs::Specs {
+    specs::read()
+}
+
 const WIDGET: &str = "widget";
 
 fn widget_pos_file() -> std::path::PathBuf {
@@ -236,7 +294,15 @@ pub fn run() {
             drives,
             disk_usage,
             reveal,
-            open_windows
+            open_windows,
+            games_list,
+            game_gpu_preview,
+            game_gpu_set,
+            crashes_scan,
+            perf_measure,
+            perf_history,
+            network_loaded_test,
+            specs
         ])
         .on_window_event(|window, event| {
             // Closing the main window closes the widget too and quits.

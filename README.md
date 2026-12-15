@@ -17,7 +17,7 @@ Aplikacja działa po polsku i po angielsku. Język wybiera się sam według jęz
 
 ## Wygląd
 
-Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Czyszczenie, Autostart, Programy, Dysk, Historia zmian). Pierwsza strona to dotychczasowy ekran RigCheck: wszystkie sprawdzenia z przyciskami „Napraw…”, optymalizacja na czas gry, test połączenia, widget i lista zmian. Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
+Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Gry, Czyszczenie, Autostart, Programy, Dysk, Awarie, Historia zmian). Pierwsza strona to dotychczasowy ekran RigCheck: wszystkie sprawdzenia z przyciskami „Napraw…”, optymalizacja na czas gry, test połączenia, widget i lista zmian. Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
 
 ## Porządki (w stylu CCleanera, wersja 0.4)
 
@@ -27,6 +27,15 @@ Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Czyszczenie, Auto
 - **Dysk**: zajętość każdego dysku i analiza Twojego folderu użytkownika: największe foldery i pliki ponad 100 MB z przyciskiem „Pokaż” w Eksploratorze. RigCheck niczego tu nie usuwa.
 
 Czego RigCheck świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza komputera, a może coś zepsuć) i „czyszczenia RAM”.
+
+## Nowe w wersji 0.5 (z researchu forów)
+
+- **Gry**: lista gier ze Steam, Epic i GOG z dyskiem, na którym leżą (gry na HDD są oznaczone). W komputerze z dwiema kartami (np. laptop) przycisk „Mocna karta…” ustawia grze kartę o wysokiej wydajności, tak samo jak Ustawienia → System → Ekran → Grafika. Pokazuje, który plik .exe się zmieni, zapisuje poprzednie ustawienie i da się to cofnąć.
+- **Pomiar płynności gry**: 30 sekund pomiaru uruchomionej gry: średnie FPS, 1% low, najdłuższa klatka i przycięcia (Intel PresentMon, open source, dołączony do instalatora; Windows pyta o zgodę administratora, bo tylko admin może czytać dane o klatkach). Przy okazji sprawdza, czy procesor zwalnia (licznik Windows) i czy karta NVIDIA zwalnia z gorąca. Zmierz raz bez i raz z Optymalizacją na czas gry, a RigCheck uczciwie pokaże różnicę, także gdy jej nie ma.
+- **Awarie**: awarie gier, niebieskie ekrany, nagłe wyłączenia, resety sterownika karty i błędy sprzętu (WHEA) z ostatnich 30 dni, odczytane z dzienników Windows, z prostym wyjaśnieniem najczęstszej przyczyny. Tylko odczyt.
+- **Test pod obciążeniem** (przy teście połączenia): mierzy ping, gdy łącze jest zajęte pobieraniem i wysyłaniem (tzw. bufferbloat, czyli lagi „gdy ktoś ogląda Netflixa”), i daje ocenę A+–F z radą. Tylko po kliknięciu, zużywa do ok. 500 MB danych (speed.cloudflare.com) i mówi to przed startem.
+- **Raport na forum**: przycisk na pierwszej stronie składa sprzęt i wyniki sprawdzeń w tekst do wklejenia na forum. Bez numerów seryjnych i nazw; nic nie jest wysyłane.
+- Nowe sprawdzenia: **monitor podłączony do płyty głównej zamiast do karty**, **stan zdrowia dysków** (SMART przez Windows) i **gry na dysku HDD**.
 
 ## Narzędzia
 
@@ -53,6 +62,9 @@ Czego RigCheck świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza 
 | Programy w tle | Lista typowych programów, które warto zamknąć przed grą |
 | Zajęta pamięć RAM | Ile RAM jest zajęte i które programy zajmują najwięcej |
 | Połączenie sieciowe | Kabel czy Wi-Fi, prędkość karty i programy zajmujące łącze (torrenty, chmura) |
+| Monitor podłączony do karty | Czy kabel monitora nie jest w płycie głównej (gra wtedy działa na słabej grafice zintegrowanej) |
+| Stan zdrowia dysków | Czy któryś dysk nie zgłasza ostrzeżenia SMART |
+| Gry na dysku SSD | Które gry leżą na wolnym dysku HDD |
 | Priorytet uruchomionej gry | Czy gra ma normalny priorytet; można go podnieść do „Wysoki” |
 
 Pełna lista pomysłów, z podziałem na to, co działa, a co jest mitem: [docs/FUNKCJE.md](docs/FUNKCJE.md).

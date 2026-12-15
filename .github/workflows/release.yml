@@ -35,6 +35,14 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - name: Get PresentMon (bundled for the game smoothness test)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force src-tauri/bin | Out-Null
+          Invoke-WebRequest https://github.com/GameTechDev/PresentMon/releases/download/v2.6.0/PresentMon-2.6.0-x64.exe -OutFile src-tauri/bin/PresentMon.exe
+          $h = (Get-FileHash src-tauri/bin/PresentMon.exe -Algorithm SHA256).Hash
+          if ($h -ne 'B2A706BC6AD475749E3B7E3409263AA1E6906D45BDCF993F6DBC0F660188F1AF') { throw "PresentMon checksum mismatch: $h" }
+
       - name: Install Tauri CLI
         run: npm ci
 
