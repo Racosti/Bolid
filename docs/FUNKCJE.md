@@ -16,7 +16,7 @@ Legenda: ✅ jest w aplikacji · 🔜 planowane
 | Tryb gry (Game Mode) | ✅ sprawdza i włącza | Mniej przycięć przez aktualizacje w tle | Niskie |
 | Sprzętowe planowanie GPU (HAGS) | ✅ sprawdza, 🔜 włącza | Niższe opóźnienia, wymagane do Frame Generation | Niskie, wymaga restartu |
 | Plan zasilania | ✅ sprawdza i przełącza | Mała na nowych PC, większa na laptopach i starszych CPU | Niskie (więcej prądu, cieplej) |
-| Zamykanie programów w tle | ✅ pokazuje, 🔜 zamyka za zgodą | Zależy od ilości RAM; najwięcej przy 8–16 GB | Niskie, tylko z listy znanych programów |
+| Zamykanie programów w tle | ✅ pokazuje i zamyka za zgodą (Optymalizacja na czas gry) | Zależy od ilości RAM; najwięcej przy 8–16 GB | Niskie, tylko z listy znanych programów |
 | Przestarzały sterownik GPU | ✅ pokazuje wersję, 🔜 porównuje z najnowszą | Czasem duża przy nowych grach | Brak |
 | Laptop na baterii | ✅ wykrywa | Na baterii CPU i GPU dostają często połowę mocy | Brak |
 | Gra na HDD / prawie pełny dysk | ✅ wykrywa | Wolniejsze wczytywanie i przycięcia | Brak |
@@ -25,11 +25,33 @@ Legenda: ✅ jest w aplikacji · 🔜 planowane
 | Przyspieszenie myszy | ✅ pokazuje i wyłącza | Nie zmienia FPS, ale celowanie jest powtarzalne | Brak |
 | Programy startujące z Windows | ✅ pokazuje, 🔜 wyłącza za zgodą | Mniej rzeczy w tle przez cały czas | Niskie |
 
+## 1a. Funkcje w stylu ExitLag (wersja 0.3)
+
+Programy takie jak ExitLag łączą optymalizację sieci i „boost FPS”. RigCheck robi własne, uczciwe wersje tego, co da się zrobić bez sterowników i bez cudzych serwerów:
+
+| Funkcja | Status | Ile daje | Ryzyko |
+|---|---|---|---|
+| Test połączenia (ping, jitter, utrata pakietów, router vs internet) | ✅ | Pokazuje, gdzie jest problem: Wi-Fi czy dostawca | Brak (zwykły ping, tylko po kliknięciu) |
+| Kabel czy Wi-Fi, programy zajmujące łącze | ✅ wykrywa | Kabel to najpewniejszy sposób na stabilny ping | Brak |
+| Optymalizacja na czas gry (jeden przełącznik) | ✅ | Suma powyższych poprawek + zamknięte programy w tle | Niskie; wszystko wraca po wyłączeniu |
+| Wyższy priorytet gry | ✅ | Pomaga, gdy coś w tle obciąża CPU; bez obciążenia niewiele | Niskie; nigdy „czas rzeczywisty” |
+| Zajęta RAM i największe programy | ✅ wykrywa | Mniej przycięć, gdy RAM się kończy | Brak |
+| Widget z temperaturami i użyciem sprzętu | ✅ | Widać throttling i wąskie gardła w trakcie gry | Brak |
+
+Czego z ExitLag RigCheck **nie** robi i dlaczego:
+
+| Pomysł | Dlaczego nie |
+|---|---|
+| Przekierowanie ruchu przez własne serwery (multi-path) | Wymaga płatnej sieci serwerów i przepuszczania Twojego ruchu przez cudze maszyny. Sprzeczne z zasadą „brak internetu i telemetrii”. |
+| „Czyszczenie RAM” | Tylko przenosi dane na dysk; zwykle pogarsza płynność. Zamiast tego pokazujemy, co zajmuje pamięć. |
+| Wyłączanie algorytmu Nagle'a, NetworkThrottlingIndex, „TCP Optimizer” | Gry i tak wysyłają pakiety bez opóźnienia; zysk w testach jest w granicach błędu, a zmiany wymagają administratora. |
+| Zmiana rozdzielczości zegara systemowego | Na Windows 11 działa inaczej niż kiedyś, efekt niepewny. |
+
 ## 2. Pomysły na kolejne wersje
 
 Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Central i Microsoft):
 
-- **Tryb gry jednym kliknięciem**: przed grą zamyka wybrane programy i włącza plan wydajności, po zamknięciu gry wszystko wraca samo.
+- **Automatyczne wyłączenie optymalizacji po zamknięciu gry** (teraz wyłącza się ją ręcznie).
 - **Wykrywanie uruchomionej gry** (Steam, Epic, GOG) i automatyczne włączanie trybu gry.
 - **Porównanie sterownika GPU z najnowszym** od NVIDIA/AMD/Intel.
 - **Temperatury i throttling** w trakcie gry (wymaga zewnętrznej biblioteki, bez sterownika jądra).
@@ -38,7 +60,7 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 
 ## 3. Tylko diagnoza (pokazujemy, nie zmieniamy)
 
-- Temperatury CPU/GPU i throttling (przegrzewanie obniża taktowanie).
+- Temperatury CPU/GPU i throttling (przegrzewanie obniża taktowanie): ✅ widget, temperatura GPU dla kart NVIDIA.
 - Czy gra działa na dedykowanej karcie, a nie na zintegrowanej (laptopy).
 - Wolne miejsce na dysku i czy gra jest na SSD.
 - Integralność pamięci (VBS/HVCI): pokazujemy kompromis, decyzja należy do użytkownika.
@@ -52,7 +74,7 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 | Wyłączanie usług systemowych hurtem | Łamie aktualizacje, drukarki, Bluetooth; trudno to później ustalić |
 | Zmiany w BIOS / podkręcanie | Ryzyko niestabilności i utraty gwarancji; tylko wskazówki |
 | Sterownik jądra | Psuje zaufanie i bywa blokowany przez anti-cheaty |
-| „Optymalizacja” TCP/sieci z przepisów z forów | W większości placebo |
+| „Optymalizacja” TCP/sieci z przepisów z forów | W większości placebo (szczegóły w sekcji 1a) |
 
 ## Jak zapewnić, że zmiany są widoczne i łatwe do cofnięcia
 

@@ -21,6 +21,38 @@
       </div>
     </header>
     <p class="notice" data-i18n-html="notice"></p>
+    <section class="tools">
+      <div class="tool" id="boost-tool">
+        <h2 data-i18n="boostTitle"></h2>
+        <p class="note" id="boost-status"></p>
+        <button id="boost-btn"></button>
+      </div>
+      <div class="tool">
+        <h2 data-i18n="netTitle"></h2>
+        <p class="note" data-i18n="netHint"></p>
+        <button id="net-btn" data-i18n="netRun"></button>
+      </div>
+      <div class="tool">
+        <h2 data-i18n="widgetTitle"></h2>
+        <p class="note" data-i18n="widgetHint"></p>
+        <button id="widget-btn"></button>
+      </div>
+    </section>
+    <section id="net-result" hidden>
+      <p id="net-verdict"></p>
+      <table>
+        <thead>
+          <tr>
+            <th data-i18n="netTarget"></th>
+            <th data-i18n="netAvg"></th>
+            <th data-i18n="netJitter"></th>
+            <th data-i18n="netLoss"></th>
+            <th data-i18n="netRange"></th>
+          </tr>
+        </thead>
+        <tbody id="net-rows"></tbody>
+      </table>
+    </section>
     <section id="changes" hidden>
       <div class="changes-head">
         <h2 data-i18n="changesTitle"></h2>
@@ -41,6 +73,16 @@
       <div class="dialog-actions">
         <button id="confirm-cancel" class="secondary" data-i18n="cancel"></button>
         <button id="confirm-ok" data-i18n="apply"></button>
+      </div>
+    </dialog>
+    <dialog id="boost-dialog">
+      <h2 data-i18n="boostTitle"></h2>
+      <p class="note" data-i18n="boostIntro"></p>
+      <ul id="boost-steps"></ul>
+      <p class="note" data-i18n="boostUndo"></p>
+      <div class="dialog-actions">
+        <button id="boost-cancel" class="secondary" data-i18n="cancel"></button>
+        <button id="boost-ok" data-i18n="boostApply"></button>
       </div>
     </dialog>
     <script src="main.js"></script>
