@@ -8,12 +8,21 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <nav id="sidebar">
-      <div class="brand">
+    <!-- Our own title bar: drag it to move the window, double-click to maximize. -->
+    <header id="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
         <span class="logo" aria-hidden="true"></span>
-        <span>RigCheck</span>
+        <span data-tauri-drag-region>RigCheck</span>
+        <span class="ver" data-tauri-drag-region>0.4</span>
       </div>
-      <div class="qled" id="qled" title="">
+      <div class="winctl">
+        <button id="win-min" class="wbtn" data-i18n-title="winMin"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
+        <button id="win-max" class="wbtn" data-i18n-title="winMax"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" /><path class="r2" d="M3.5 1.5V.5h6v6h-1" /></svg></button>
+        <button id="win-close" class="wbtn close" data-i18n-title="winClose"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg></button>
+      </div>
+    </header>
+    <nav id="sidebar">
+      <div class="qled" id="qled" data-i18n-title="ledLegend">
         <div data-area="hardware"><span class="led"></span><span data-i18n="ledHardware"></span></div>
         <div data-area="windows"><span class="led"></span><span data-i18n="ledWindows"></span></div>
         <div data-area="programs"><span class="led"></span><span data-i18n="ledPrograms"></span></div>
@@ -26,7 +35,6 @@
       <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
       <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
       <div class="side-foot">
-        <p class="trust" data-i18n="ledLegend"></p>
         <div class="lang" role="group" aria-label="Language">
           <button class="lang-btn" data-lang="pl">PL</button>
           <button class="lang-btn" data-lang="en">EN</button>

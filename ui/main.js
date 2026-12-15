@@ -89,6 +89,7 @@ function applyStaticText() {
   }
   // Only our own fixed strings go through innerHTML, never data from the system.
   for (const e of document.querySelectorAll("[data-i18n-html]")) e.innerHTML = S()[e.dataset.i18nHtml];
+  for (const e of document.querySelectorAll("[data-i18n-title]")) e.title = S()[e.dataset.i18nTitle];
   for (const b of document.querySelectorAll(".lang-btn")) b.classList.toggle("active", b.dataset.lang === lang);
   $("programs-search").placeholder = S().search;
 }
@@ -298,7 +299,8 @@ async function pollLive() {
     setMeter("ram", h.ram_pct);
     const pct = h.gpu_pct == null ? "—" : `${Math.round(h.gpu_pct)}%`;
     const temp = h.gpu_temp == null ? null : `${Math.round(h.gpu_temp)}°C`;
-    $("v-extra").textContent = S().gpuLine(h.gpu_name, pct, temp);
+    $("v-extra").textContent = S().gpuLine(null, pct, temp);
+    $("v-extra").title = h.gpu_name || "";
   } catch {
     // Live readings are a nice-to-have; ignore a missed tick.
   }
@@ -723,6 +725,22 @@ async function undo(fn) {
   await Promise.all([loadChanges(), loadChecks(), refreshBoost(), loadStartup()]);
 }
 
+/* ---------- Window (our own title bar) ---------- */
+
+function setupWindow() {
+  const win = window.__TAURI__.window.getCurrentWindow();
+  const maxIcon = async () => {
+    const max = await win.isMaximized().catch(() => false);
+    document.body.classList.toggle("maximized", max);
+    $("win-max").title = max ? S().winRestore : S().winMax;
+  };
+  $("win-min").addEventListener("click", () => win.minimize().catch(fail));
+  $("win-max").addEventListener("click", () => win.toggleMaximize().then(maxIcon).catch(fail));
+  $("win-close").addEventListener("click", () => win.close().catch(fail));
+  win.onResized(maxIcon);
+  maxIcon();
+}
+
 /* ---------- Start ---------- */
 
 function loadAll() {
@@ -747,6 +765,7 @@ async function init() {
   // The user's own choice wins; otherwise follow the Windows language.
   lang = localStorage.getItem("lang") || (await invoke("system_language").catch(() => "en"));
   applyStaticText();
+  setupWindow();
 
   for (const n of document.querySelectorAll(".nav")) n.addEventListener("click", () => showPage(n.dataset.page));
   for (const t of document.querySelectorAll("[data-go]")) t.addEventListener("click", () => showPage(t.dataset.go));
