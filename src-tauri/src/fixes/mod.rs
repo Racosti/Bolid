@@ -40,8 +40,13 @@ pub enum Undo {
     Mouse { values: [i32; 3] },
     /// Put a process's CPU priority back, if that process is still running.
     Priority { pid: u32, exe: String, previous: u32 },
-    /// Start a program again that RigCheck closed for game optimization.
-    Relaunch { exe: String },
+    /// Start a program again that RigCheck closed for game optimization,
+    /// with the arguments it was running with (e.g. "start minimized").
+    Relaunch {
+        exe: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
     /// Put deleted registry keys back from a backup made with `reg export`.
     RegImport { file: String },
 }
@@ -118,6 +123,7 @@ pub fn apply(check_id: &str) -> Result<Change, String> {
 /// Apply the fix for a fresh check result. `boost` marks changes made by game optimization.
 pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change, String> {
     let check_id = current.id;
+    prune_finished();
     let mut changes = store::load()?;
     if changes.iter().any(|c| c.check_id == check_id) {
         return Err(t(
@@ -187,7 +193,34 @@ pub fn revert_all() -> Result<(), String> {
 }
 
 pub fn list() -> Result<Vec<Change>, String> {
+    prune_finished();
     store::load()
+}
+
+/// Drop changes that ended on their own: a raised game priority goes away when
+/// the game closes, so there is nothing left to undo and it may be set again
+/// for the next game.
+pub(crate) fn prune_finished() {
+    let Ok(changes) = store::load() else { return };
+    let keep: Vec<Change> = changes
+        .iter()
+        .filter(|c| !c.undo.iter().all(finished))
+        .cloned()
+        .collect();
+    if keep.len() != changes.len() {
+        for c in changes.iter().filter(|c| c.undo.iter().all(finished)) {
+            store::log(&format!("ENDED {}: the program closed, nothing to undo", c.check_id));
+        }
+        let _ = store::save(&keep);
+    }
+}
+
+fn finished(u: &Undo) -> bool {
+    match u {
+        #[cfg(windows)]
+        Undo::Priority { pid, exe, .. } => !windows::is_running(*pid, exe),
+        _ => false,
+    }
 }
 
 /// Is a change with this id recorded (and not undone yet)?
