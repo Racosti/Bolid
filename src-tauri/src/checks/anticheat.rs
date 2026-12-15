@@ -85,7 +85,8 @@ fn steps(board: &str) -> String {
 pub fn build(s: State, installed: &[String], board: &str) -> CheckResult {
     let affected: Vec<&str> = GAMES
         .iter()
-        .filter(|g| installed.iter().any(|n| n.to_lowercase().contains(g.0)))
+        // CS2 itself runs without them; only FACEIT needs them, so it never counts as "won't start".
+        .filter(|g| g.0 != "counter-strike" && installed.iter().any(|n| n.to_lowercase().contains(g.0)))
         .map(|g| g.1)
         .collect();
     let miss = missing(&s);
@@ -216,6 +217,7 @@ mod tests {
         assert_eq!(r.status, Status::Warn);
         assert!(r.found.contains("Battlefield 6"));
         assert!(r.recommendation.contains("Del"));
+        assert_eq!(build(bad, &["Counter-Strike 2".into()], "").status, Status::Info);
         assert_eq!(status(&State::default(), true), Status::Unknown);
     }
 }
