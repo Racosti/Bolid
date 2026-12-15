@@ -261,7 +261,7 @@ async function boostClick() {
         const label = el("label");
         const box = el("input");
         box.type = "checkbox";
-        box.checked = true;
+        box.checked = st.default_on;
         box.value = st.id;
         const text = el("span");
         text.append(el("strong", null, st.title), el("span", "step-detail", `${st.before} → ${st.after}`));
@@ -562,7 +562,7 @@ async function findLeftovers(u) {
     const box = el("input");
     box.type = "checkbox";
     box.value = i.id;
-    box.checked = i.can_remove;
+    box.checked = i.can_remove && i.default_on;
     box.disabled = !i.can_remove;
     const text = el("span");
     const kind = i.kind === "dir" ? s.folder : s.regKey;
