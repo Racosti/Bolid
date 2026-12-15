@@ -13,7 +13,7 @@
       <div class="brand" data-tauri-drag-region>
         <span class="logo" aria-hidden="true"></span>
         <span data-tauri-drag-region>RigCheck</span>
-        <span class="ver" data-tauri-drag-region>0.5</span>
+        <span class="ver" data-tauri-drag-region>0.6</span>
       </div>
       <div class="winctl">
         <button id="win-min" class="wbtn" data-i18n-title="winMin"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
@@ -129,25 +129,75 @@
         <div class="results" id="results"></div>
       </section>
 
-      <!-- Games: installed games, graphics card per game, drive, smoothness measurement -->
+      <!-- Games: library, smoothness measurement (with stutter causes and driver watch), game server test -->
       <section class="page" id="page-games" hidden>
         <header class="page-head">
           <div><h1 data-i18n="navGames"></h1><p class="sub" id="games-summary"></p></div>
-          <button id="games-scan" class="secondary" data-i18n="scanAgain"></button>
-        </header>
-        <div class="card perf" id="perf-card">
-          <div class="card-title">
-            <div><h2 data-i18n="perfTitle"></h2><p class="sub small" data-i18n="perfHint"></p></div>
-            <button id="perf-btn" data-i18n="perfRun"></button>
+          <div class="head-actions">
+            <div class="seg" role="tablist" data-tabs="games">
+              <button class="seg-btn active" data-tab="library" data-i18n="tabLibrary"></button>
+              <button class="seg-btn" data-tab="perf"><span data-i18n="tabPerf"></span><i class="dot tab-dot" id="dot-tab-perf"></i></button>
+              <button class="seg-btn" data-tab="server" data-i18n="tabServer"></button>
+            </div>
+            <button id="games-scan" class="secondary" data-i18n="scanAgain"></button>
           </div>
-          <div class="perf-body" id="perf-body" hidden>
-            <div class="readouts" id="perf-readouts"></div>
-            <ul class="perf-notes" id="perf-notes"></ul>
-            <p class="sub small" id="perf-compare"></p>
+        </header>
+
+        <div class="tab" data-panel="games:library">
+          <ul class="rows scroll" id="games-list"></ul>
+          <footer class="page-foot"><span data-i18n="gamesFoot"></span></footer>
+        </div>
+
+        <div class="tab" data-panel="games:perf" hidden>
+          <div class="banner watch" id="driver-watch" hidden></div>
+          <div class="card perf" id="perf-card">
+            <div class="card-title">
+              <div><h2 data-i18n="perfTitle"></h2><p class="sub small" data-i18n="perfHint"></p></div>
+              <button id="perf-btn" data-i18n="perfRun"></button>
+            </div>
+            <div class="perf-body" id="perf-body" hidden>
+              <div class="readouts" id="perf-readouts"></div>
+              <p class="sub small perf-meta" id="perf-meta"></p>
+              <p class="compare" id="perf-compare"></p>
+            </div>
+          </div>
+          <div class="grid2 grow" id="perf-detail" hidden>
+            <div class="card scroll-card">
+              <h2 data-i18n="causesTitle"></h2>
+              <ul class="leds" id="perf-causes"></ul>
+            </div>
+            <div class="card scroll-card">
+              <h2 data-i18n="adviceTitle"></h2>
+              <ul class="leds" id="perf-advice"></ul>
+            </div>
           </div>
         </div>
-        <ul class="rows scroll" id="games-list"></ul>
-        <footer class="page-foot"><span data-i18n="gamesFoot"></span></footer>
+
+        <div class="tab" data-panel="games:server" hidden>
+          <div class="card">
+            <div class="card-title">
+              <div><h2 data-i18n="serverTitle"></h2><p class="sub small" data-i18n="serverHint"></p></div>
+              <button id="server-btn" data-i18n="serverRun"></button>
+            </div>
+          </div>
+          <div class="card scroll-card grow" id="server-result" hidden>
+            <p class="sub small" id="server-meta"></p>
+            <p class="verdict" id="server-verdict"></p>
+            <table>
+              <thead>
+                <tr>
+                  <th data-i18n="netTarget"></th>
+                  <th data-i18n="netAvg"></th>
+                  <th data-i18n="netJitter"></th>
+                  <th data-i18n="netLoss"></th>
+                  <th data-i18n="netRange"></th>
+                </tr>
+              </thead>
+              <tbody id="server-rows"></tbody>
+            </table>
+            <ul class="leds" id="server-notes"></ul>
+          </div>
+        </div>
       </section>
 
       <!-- Cleaner -->
@@ -218,14 +268,32 @@
         </div>
       </section>
 
-      <!-- Crashes: what Windows logged about crashes and hardware errors -->
+      <!-- Health: crashes from Windows' logs, and the cooling log -->
       <section class="page" id="page-crashes" hidden>
         <header class="page-head">
-          <div><h1 data-i18n="navCrashes"></h1><p class="sub" data-i18n="crashesSub"></p></div>
-          <button id="crashes-scan" data-i18n="crashesScan"></button>
+          <div><h1 data-i18n="navCrashes"></h1><p class="sub" id="health-sub"></p></div>
+          <div class="head-actions">
+            <div class="seg" role="tablist" data-tabs="health">
+              <button class="seg-btn active" data-tab="crashes" data-i18n="tabCrashes"></button>
+              <button class="seg-btn" data-tab="cooling"><span data-i18n="tabCooling"></span><i class="dot tab-dot" id="dot-tab-cooling"></i></button>
+            </div>
+            <button id="crashes-scan" data-i18n="crashesScan"></button>
+          </div>
         </header>
-        <div class="card hints" id="crash-hints" hidden><ul id="crash-hint-list"></ul></div>
-        <ul class="rows scroll" id="crash-list"></ul>
+        <div class="tab" data-panel="health:crashes">
+          <div class="card hints" id="crash-hints" hidden><ul id="crash-hint-list"></ul></div>
+          <ul class="rows scroll" id="crash-list"></ul>
+        </div>
+        <div class="tab" data-panel="health:cooling" hidden>
+          <div class="card">
+            <div class="card-title">
+              <div><h2 data-i18n="coolTitle"></h2><p class="sub small" data-i18n="coolHint"></p></div>
+              <button id="cool-btn" data-i18n="coolRun"></button>
+            </div>
+            <p class="verdict" id="cool-verdict"></p>
+          </div>
+          <ul class="rows scroll" id="cool-list"></ul>
+        </div>
       </section>
 
       <!-- History -->

@@ -303,3 +303,26 @@ textarea.report {
   .readouts { grid-template-columns: repeat(3, 1fr); }
 }
 #games-list, #crash-list { min-height: 190px; }
+
+/* v0.6: tabs inside a page, stutter causes, driver watch, game server, cooling log */
+.tab { display: flex; flex-direction: column; gap: 14px; flex: 1; min-height: 0; }
+.seg-btn .dot { display: inline-block; margin-left: 7px; vertical-align: 1px; }
+.seg-btn .dot:not(.warn):not(.info):not(.ok), .seg-btn .dot.ok { display: none; }
+.readouts { grid-template-columns: repeat(7, 1fr); }
+.perf-meta { margin: 0; color: var(--faint); }
+p.compare { margin: 0; color: var(--text); text-wrap: pretty; }
+p.compare:empty { display: none; }
+p.verdict { margin: 0; font-weight: 600; text-wrap: pretty; }
+p.verdict:empty { display: none; }
+.leds { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.leds > li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; color: var(--muted); text-wrap: pretty; }
+.leds > li .led { flex: none; margin-top: 6px; }
+.leds > li.empty { color: var(--faint); }
+.leds:empty { display: none; }
+.banner.watch { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; background: var(--panel); border: 1px solid var(--amber); }
+.banner.watch span { flex: 1; min-width: 240px; }
+#server-result table { flex: none; }
+#perf-detail { min-height: 140px; }
+@media (max-width: 1040px) {
+  .readouts { grid-template-columns: repeat(4, 1fr); }
+}
