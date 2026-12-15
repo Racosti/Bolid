@@ -319,7 +319,7 @@ mod platform {
     /// tracerpt writes UTF-16 with a BOM; fall back to UTF-8.
     fn decode(b: &[u8]) -> String {
         if b.len() >= 2 && b[0] == 0xFF && b[1] == 0xFE {
-            let w: Vec<u16> = b[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            let w: Vec<u16> = b[2..].as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
             String::from_utf16_lossy(&w)
         } else {
             String::from_utf8_lossy(b).to_string()
