@@ -105,7 +105,7 @@ function showPage(name) {
 
 async function loadChecks() {
   $("checks-summary").textContent = S().checking;
-  $("t-checks").textContent = "…";
+  for (const l of document.querySelectorAll("#qled .led")) l.className = "led busy";
   try {
     state.checks = await invoke("run_checks", { lang });
   } catch (e) {
@@ -119,11 +119,7 @@ function renderChecks() {
   const warns = state.checks.filter((r) => r.status === "warn");
   $("checks-summary").textContent = s.found(warns.length);
   $("nav-checks").textContent = warns.length || "";
-  const tile = $("t-checks").parentElement;
-  $("t-checks").textContent = warns.length;
-  $("t-checks-sub").textContent = warns.length ? s.checksOf(state.checks.length) : s.checksOk;
-  tile.classList.toggle("warn", warns.length > 0);
-  tile.classList.toggle("good", warns.length === 0);
+  renderBoard(warns);
 
   const order = { warn: 0, info: 1, ok: 2, unknown: 3 };
   const sorted = [...state.checks].sort((a, b) => order[a.status] - order[b.status]);
@@ -135,6 +131,57 @@ function renderChecks() {
   const top = $("top-issues");
   top.replaceChildren(...warns.slice(0, 4).map((r) => checkRow(r, false)));
   if (!warns.length) top.append(el("li", "empty", s.noIssues));
+}
+
+// The dashboard and the sidebar LEDs: one LED per area, lit amber when a check there needs fixing.
+const AREAS = ["hardware", "windows", "graphics", "programs", "network"];
+const areaOf = (cat) => (cat === "security" ? "windows" : cat);
+const LED_AREA = { hardware: ["hardware", "graphics"], windows: ["windows"], programs: ["programs"], network: ["network"] };
+
+function setDot(id, status) {
+  $(`dot-${id}`).className = `dot ${status || ""}`;
+}
+
+function renderBoard(warns) {
+  const s = S();
+  const [strong, rest] = s.headline(warns.length);
+  const h = $("headline");
+  const em = el("em", null, strong);
+  h.replaceChildren(em, document.createTextNode(rest));
+  h.classList.toggle("good", warns.length === 0);
+  const time = new Date().toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+  $("home-sub").textContent = s.homeSub(time);
+
+  const trace = $("trace");
+  trace.replaceChildren();
+  for (const a of AREAS) {
+    const inArea = state.checks.filter((r) => areaOf(r.category) === a);
+    const bad = inArea.filter((r) => r.status === "warn");
+    const node = el("button", `node ${bad.length ? "warn" : inArea.length ? "ok" : ""}`);
+    const pad = el("span", "pad");
+    pad.append(el("i"));
+    const sample = inArea.find((r) => r.status === "ok") || inArea[0];
+    const summary = bad.length ? s.nodeWarn(bad.length) : sample ? sample.found : "—";
+    const r = el("span", "r", summary);
+    r.title = summary;
+    node.append(pad, el("span", "n", s.area[a]), r);
+    node.addEventListener("click", () => {
+      state.checkFilter = bad.length ? "warn" : "all";
+      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
+      renderChecks();
+      showPage("checks");
+    });
+    trace.append(node);
+  }
+
+  for (const box of document.querySelectorAll("#qled > div")) {
+    const cats = LED_AREA[box.dataset.area];
+    const inArea = state.checks.filter((r) => cats.includes(areaOf(r.category)));
+    const warn = inArea.some((r) => r.status === "warn");
+    box.querySelector(".led").className = `led ${warn ? "warn" : inArea.length ? "ok" : ""}`;
+  }
+  setDot("check", warns.length ? "warn" : "ok");
+  setDot("home", warns.length ? "warn" : "ok");
 }
 
 function checkRow(r, expandable) {
@@ -198,12 +245,10 @@ async function refreshBoost() {
   }
   const b = state.boost;
   const btn = $("boost-btn");
-  $("boost-card").classList.toggle("active", b.active);
-  $("boost-pill").textContent = b.active ? s.on : s.off;
-  $("boost-pill").classList.toggle("on", b.active);
+  $("boost-card").classList.toggle("on", b.active);
+  $("boost-title").textContent = s.boostTitle;
   $("boost-status").textContent = b.active ? s.boostOn : b.steps.length ? s.boostOff : s.boostNothing;
-  btn.textContent = b.active ? s.boostDisable : s.boostEnable;
-  btn.classList.toggle("secondary", b.active);
+  btn.title = b.active ? s.boostDisable : s.boostEnable;
   btn.disabled = !b.active && b.steps.length === 0;
 }
 
@@ -247,12 +292,10 @@ async function boostClick() {
 
 let liveTimer;
 function setMeter(id, pct) {
-  const bar = $(`m-${id}`);
   const v = pct == null ? null : Math.round(pct);
-  bar.style.width = `${v ?? 0}%`;
-  bar.classList.toggle("warn", v >= 75 && v < 90);
-  bar.classList.toggle("bad", v >= 90);
-  $(`v-${id}`).textContent = v == null ? "—" : `${v}%`;
+  const e = $(`v-${id}`);
+  e.textContent = v == null ? "—" : `${v}%`;
+  e.classList.toggle("warn", v >= 90);
 }
 
 async function pollLive() {
@@ -261,10 +304,10 @@ async function pollLive() {
   try {
     const h = await invoke("hw_stats");
     setMeter("cpu", h.cpu_pct);
-    setMeter("gpu", h.gpu_pct);
     setMeter("ram", h.ram_pct);
-    const temp = (t) => (t == null ? "—" : `${Math.round(t)}°C`);
-    $("v-extra").textContent = [h.gpu_name, S().temps(temp(h.cpu_temp), temp(h.gpu_temp))].filter(Boolean).join(" · ");
+    const pct = h.gpu_pct == null ? "—" : `${Math.round(h.gpu_pct)}%`;
+    const temp = h.gpu_temp == null ? null : `${Math.round(h.gpu_temp)}°C`;
+    $("v-extra").textContent = S().gpuLine(h.gpu_name, pct, temp);
   } catch {
     // Live readings are a nice-to-have; ignore a missed tick.
   }
@@ -335,7 +378,8 @@ function updateCleanTotals() {
   const files = state.clean.reduce((a, c) => a + c.files, 0);
   const picked = pickedClean().reduce((a, c) => a + c.size, 0);
   $("t-clean").textContent = fmtBytes(total);
-  $("t-clean-sub").textContent = s.cleanFiles(files);
+  $("t-clean").title = s.cleanFiles(files);
+  setDot("clean", total >= 1024 ** 3 ? "warn" : "ok");
   $("nav-clean").textContent = total >= 100 * 1024 * 1024 ? fmtBytes(total) : "";
   const go = $("clean-go");
   go.disabled = picked === 0;
@@ -381,9 +425,7 @@ function renderStartup() {
   const on = state.startup.filter((e) => e.enabled).length;
   const all = state.startup.length;
   $("startup-summary").textContent = s.startupSummary(on, all);
-  $("t-startup").textContent = on;
-  $("t-startup-sub").textContent = s.startupOf(all);
-  $("t-startup").parentElement.classList.toggle("warn", on > 10);
+  setDot("startup", on > 10 ? "warn" : "ok");
   $("nav-startup").textContent = on || "";
   const list = $("startup-list");
   list.replaceChildren();
@@ -516,9 +558,9 @@ async function loadDrives() {
   if (sys) {
     const used = 1 - sys.free / sys.total;
     $("t-disk").textContent = fmtBytes(sys.free);
-    $("t-disk-bar").style.width = `${Math.round(used * 100)}%`;
-    $("t-disk-bar").className = used > 0.9 ? "bad" : used > 0.8 ? "warn" : "";
-    $("t-disk").parentElement.classList.toggle("warn", used > 0.9);
+    $("t-disk").classList.toggle("warn", used > 0.9);
+    $("t-disk-sub").textContent = s.diskFreeOn(sys.mount.replace(/\\$/, ""));
+    setDot("disk", used > 0.9 ? "warn" : "ok");
   } else {
     $("t-disk").textContent = "—";
   }
@@ -607,6 +649,7 @@ async function loadChanges() {
     fail(e);
   }
   $("nav-history").textContent = changes.length || "";
+  setDot("history", changes.length ? "info" : "");
   $("undo-all").disabled = changes.length === 0;
   const list = $("changes-list");
   list.replaceChildren();
