@@ -222,6 +222,15 @@ fn running_names() -> Vec<String> {
         .collect()
 }
 
+/// The program's own "quit cleanly" switch, for tray apps that have no window
+/// to receive a close request. OneDrive finishes the current sync step first.
+pub(crate) fn graceful_exit_arg(name: &str) -> Option<&'static str> {
+    match name {
+        "onedrive.exe" => Some("/shutdown"),
+        _ => None,
+    }
+}
+
 /// Ask programs to close, like clicking X (no force), so they can save or ask
 /// about unsaved work. Returns undo steps (start again) for the ones that closed,
 /// plus the names that closed and the names still running.
@@ -261,15 +270,31 @@ pub fn close_apps(names: &[String]) -> (Vec<Undo>, Vec<String>, Vec<String>) {
     };
     let exes: Vec<_> = names.iter().map(|n| (n.clone(), launch_of(n))).collect();
 
-    for name in names {
-        let _ = std::process::Command::new("taskkill")
-            .args(["/IM", name])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
+    for (name, launch) in &exes {
+        // Tray apps without a window ignore a close request; the ones that
+        // offer their own clean exit switch get that instead.
+        let own_exit = graceful_exit_arg(name).zip(launch.as_ref());
+        if let Some((arg, (exe, _))) = own_exit {
+            let _ = std::process::Command::new(exe)
+                .arg(arg)
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        } else {
+            let _ = std::process::Command::new("taskkill")
+                .args(["/IM", name])
+                .creation_flags(CREATE_NO_WINDOW)
+                .output();
+        }
     }
-    std::thread::sleep(std::time::Duration::from_secs(3));
-
-    let running = running_names();
+    // Give them up to ~8 s; most are gone within one or two.
+    let mut running = vec![];
+    for _ in 0..8 {
+        std::thread::sleep(std::time::Duration::from_secs(1));
+        running = running_names();
+        if !names.iter().any(|n| running.contains(n)) {
+            break;
+        }
+    }
     let mut undo = vec![];
     let mut closed = vec![];
     let mut still = vec![];

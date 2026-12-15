@@ -145,17 +145,18 @@ pub fn on(ids: &[String]) -> Result<(), String> {
     let results = run_all();
     let mut errors = vec![];
     for id in ids {
-        let outcome = if id == CLOSE_APPS {
-            close_apps(false)
+        // Errors are shown to the user, so they name the step, not its id.
+        let (outcome, label) = if id == CLOSE_APPS {
+            (close_apps(false), t("Zamykanie programów w tle", "Closing background apps"))
         } else if id == CLOSE_BROWSERS {
-            close_apps(true)
+            (close_apps(true), t("Zamykanie przeglądarek", "Closing web browsers"))
         } else if let Some(r) = results.iter().find(|r| r.id == id && BOOST_FIXES.contains(&r.id)) {
-            super::apply_result(r, true).map(|_| ())
+            (super::apply_result(r, true).map(|_| ()), r.title.clone())
         } else {
             continue;
         };
         if let Err(e) = outcome {
-            errors.push(format!("{id}: {e}"));
+            errors.push(format!("{label}: {e}"));
         }
     }
     if errors.is_empty() {
@@ -190,9 +191,10 @@ fn close_apps(browsers: bool) -> Result<(), String> {
     }
     let (undo, closed, still_running) = super::windows::close_apps(&apps);
     if closed.is_empty() {
+        let names = still_running.join(", ");
         return Err(t(
-            "Żaden program się nie zamknął (mogą czekać na Twoją odpowiedź).",
-            "No app closed (they may be waiting for your answer).",
+            format!("{names} nadal działa. Program może czekać na Twoją odpowiedź albo nie przyjmuje prośby o zamknięcie; zamknij go sam z ikony przy zegarze."),
+            format!("{names} is still running. It may be waiting for your answer or ignore close requests; quit it yourself from its icon by the clock."),
         ));
     }
     let mut after = t(
