@@ -19,17 +19,14 @@
         <div data-area="programs"><span class="led"></span><span data-i18n="ledPrograms"></span></div>
         <div data-area="network"><span class="led"></span><span data-i18n="ledNetwork"></span></div>
       </div>
-      <button class="nav" data-page="home"><i class="dot" id="dot-home"></i><span data-i18n="navHome"></span></button>
-      <button class="nav" data-page="checks"><i class="dot" id="dot-check"></i><span data-i18n="navChecks"></span><b class="count" id="nav-checks"></b></button>
+      <button class="nav" data-page="home"><i class="dot" id="dot-home"></i><span data-i18n="navHome"></span><b class="count" id="nav-checks"></b></button>
       <button class="nav" data-page="clean"><i class="dot" id="dot-clean"></i><span data-i18n="navClean"></span><b class="count" id="nav-clean"></b></button>
       <button class="nav" data-page="startup"><i class="dot" id="dot-startup"></i><span data-i18n="navStartup"></span><b class="count muted" id="nav-startup"></b></button>
       <button class="nav" data-page="programs"><i class="dot" id="dot-apps"></i><span data-i18n="navPrograms"></span></button>
       <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
-      <button class="nav" data-page="network"><i class="dot" id="dot-net"></i><span data-i18n="navNetwork"></span></button>
       <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
       <div class="side-foot">
         <p class="trust" data-i18n="ledLegend"></p>
-        <p class="trust" data-i18n="trust"></p>
         <div class="lang" role="group" aria-label="Language">
           <button class="lang-btn" data-lang="pl">PL</button>
           <button class="lang-btn" data-lang="en">EN</button>
@@ -40,48 +37,65 @@
     <main>
       <div id="toast" role="status" aria-live="polite" hidden></div>
 
-      <!-- Dashboard -->
-      <section class="page" id="page-home">
+      <!-- Main page: the original RigCheck (checks, fixes, tools, changes) -->
+      <section class="page scrolling" id="page-home">
         <header class="page-head">
-          <div><h1 class="headline" id="headline">…</h1><p class="sub" id="home-sub"></p></div>
+          <div><h1 class="headline" id="headline">…</h1><p class="sub" data-i18n="tagline"></p></div>
           <button id="rescan" class="secondary" data-i18n="rescan"></button>
         </header>
+        <p class="notice" data-i18n-html="notice"></p>
         <div class="card post">
           <div class="label" data-i18n="postLabel"></div>
           <div class="trace" id="trace"></div>
         </div>
-        <div class="low">
-          <div class="card">
-            <div class="card-title"><h2 data-i18n="topIssues"></h2><button class="link" data-go="checks" data-i18n="seeAll"></button></div>
-            <ul class="rows" id="top-issues"></ul>
+        <section class="tools">
+          <div class="card tool power" id="boost-card">
+            <button class="pbtn" id="boost-power" aria-labelledby="boost-title"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8" /><path d="M6.3 7.5a8 8 0 1 0 11.4 0" /></svg></button>
+            <div class="tool-body">
+              <h2 id="boost-title" data-i18n="boostTitle"></h2>
+              <p class="sub small" id="boost-status"></p>
+              <button id="boost-btn" class="small"></button>
+            </div>
           </div>
-          <div class="card">
-            <div class="card-title"><h2 data-i18n="stateTitle"></h2><button id="widget-btn" class="secondary small"></button></div>
-            <div class="read">
-              <button data-go="clean"><span class="v" id="t-clean">…</span><span class="k" data-i18n="tileClean"></span></button>
-              <button data-go="disk"><span class="v" id="t-disk">…</span><span class="k" id="t-disk-sub"></span></button>
-              <div><span class="v" id="v-cpu">—</span><span class="k">CPU</span></div>
-              <div><span class="v" id="v-ram">—</span><span class="k">RAM</span></div>
-            </div>
-            <p class="sub small" id="v-extra"></p>
-            <div class="power" id="boost-card">
-              <button class="pbtn" id="boost-btn" aria-labelledby="boost-title"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8" /><path d="M6.3 7.5a8 8 0 1 0 11.4 0" /></svg></button>
-              <div><div class="power-title" id="boost-title"></div><div class="sub small" id="boost-status"></div></div>
-            </div>
+          <div class="card tool">
+            <h2 data-i18n="netTitle"></h2>
+            <p class="sub small" data-i18n="netHint"></p>
+            <button id="net-btn" class="small" data-i18n="netRun"></button>
+          </div>
+          <div class="card tool">
+            <h2 data-i18n="widgetTitle"></h2>
+            <p class="sub small" data-i18n="widgetHint"></p>
+            <p class="sub small live"><span>CPU <b id="v-cpu">—</b></span><span>RAM <b id="v-ram">—</b></span><span id="v-extra"></span></p>
+            <button id="widget-btn" class="small secondary"></button>
+          </div>
+        </section>
+        <div class="card" id="net-result" hidden>
+          <p id="net-verdict"></p>
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="netTarget"></th>
+                <th data-i18n="netAvg"></th>
+                <th data-i18n="netJitter"></th>
+                <th data-i18n="netLoss"></th>
+                <th data-i18n="netRange"></th>
+              </tr>
+            </thead>
+            <tbody id="net-rows"></tbody>
+          </table>
+        </div>
+        <div class="card" id="home-changes" hidden>
+          <div class="card-title"><h2 data-i18n="changesTitle"></h2><button id="home-undo-all" class="secondary small" data-i18n="undoAll"></button></div>
+          <ul class="rows" id="home-changes-list"></ul>
+        </div>
+        <div class="checks-head">
+          <h2 id="checks-summary"></h2>
+          <div class="seg" role="group">
+            <button class="seg-btn active" data-filter="all" data-i18n="filterAll"></button>
+            <button class="seg-btn" data-filter="warn" data-i18n="filterWarn"></button>
           </div>
         </div>
-      </section>
-
-      <!-- Checks -->
-      <section class="page" id="page-checks" hidden>
-        <header class="page-head">
-          <div><h1 data-i18n="navChecks"></h1><p class="sub" id="checks-summary"></p></div>
-          <div class="seg" role="group">
-            <button class="seg-btn active" data-filter="warn" data-i18n="filterWarn"></button>
-            <button class="seg-btn" data-filter="all" data-i18n="filterAll"></button>
-          </div>
-        </header>
-        <ul class="rows scroll" id="checks-list"></ul>
+        <div class="results" id="results"></div>
       </section>
 
       <!-- Cleaner -->
@@ -125,6 +139,7 @@
             </select>
           </div>
         </header>
+        <div class="banner leftover" id="leftover-bar" hidden></div>
         <ul class="rows scroll" id="programs-list"></ul>
         <footer class="page-foot">
           <span data-i18n="programsFoot"></span>
@@ -148,29 +163,6 @@
             <h2 data-i18n="diskFiles"></h2>
             <ul class="rows plain" id="disk-files"></ul>
           </div>
-        </div>
-      </section>
-
-      <!-- Network -->
-      <section class="page" id="page-network" hidden>
-        <header class="page-head">
-          <div><h1 data-i18n="netTitle"></h1><p class="sub" data-i18n="netHint"></p></div>
-          <button id="net-btn" data-i18n="netRun"></button>
-        </header>
-        <div class="card" id="net-result" hidden>
-          <p id="net-verdict"></p>
-          <table>
-            <thead>
-              <tr>
-                <th data-i18n="netTarget"></th>
-                <th data-i18n="netAvg"></th>
-                <th data-i18n="netJitter"></th>
-                <th data-i18n="netLoss"></th>
-                <th data-i18n="netRange"></th>
-              </tr>
-            </thead>
-            <tbody id="net-rows"></tbody>
-          </table>
         </div>
       </section>
 

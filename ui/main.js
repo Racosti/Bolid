@@ -6,11 +6,12 @@ const S = () => UI[lang];
 const state = {
   page: "home",
   checks: [],
-  checkFilter: "warn",
+  checkFilter: "all",
   clean: [],
   cleanPicked: null, // Set of ticked group ids; null until the first scan
   startup: [],
   programs: null,
+  uninstalled: [], // { id, name } started from RigCheck in this session
   drives: [],
   boost: { active: false, steps: [] },
 };
@@ -86,6 +87,8 @@ function applyStaticText() {
     const v = S()[e.dataset.i18n];
     if (typeof v === "string") e.textContent = v;
   }
+  // Only our own fixed strings go through innerHTML, never data from the system.
+  for (const e of document.querySelectorAll("[data-i18n-html]")) e.innerHTML = S()[e.dataset.i18nHtml];
   for (const b of document.querySelectorAll(".lang-btn")) b.classList.toggle("active", b.dataset.lang === lang);
   $("programs-search").placeholder = S().search;
 }
@@ -124,13 +127,9 @@ function renderChecks() {
   const order = { warn: 0, info: 1, ok: 2, unknown: 3 };
   const sorted = [...state.checks].sort((a, b) => order[a.status] - order[b.status]);
   const shown = state.checkFilter === "warn" ? sorted.filter((r) => r.status === "warn") : sorted;
-  const list = $("checks-list");
-  list.replaceChildren(...shown.map((r) => checkRow(r, true)));
-  if (!shown.length) list.append(el("li", "empty", s.noIssues));
-
-  const top = $("top-issues");
-  top.replaceChildren(...warns.slice(0, 4).map((r) => checkRow(r, false)));
-  if (!warns.length) top.append(el("li", "empty", s.noIssues));
+  const box = $("results");
+  box.replaceChildren(...shown.map(checkCard));
+  if (!shown.length) box.append(el("p", "sub", s.noIssues));
 }
 
 // The dashboard and the sidebar LEDs: one LED per area, lit amber when a check there needs fixing.
@@ -149,8 +148,6 @@ function renderBoard(warns) {
   const em = el("em", null, strong);
   h.replaceChildren(em, document.createTextNode(rest));
   h.classList.toggle("good", warns.length === 0);
-  const time = new Date().toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
-  $("home-sub").textContent = s.homeSub(time);
 
   const trace = $("trace");
   trace.replaceChildren();
@@ -169,7 +166,7 @@ function renderBoard(warns) {
       state.checkFilter = bad.length ? "warn" : "all";
       for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
       renderChecks();
-      showPage("checks");
+      $("checks-summary").scrollIntoView({ behavior: "smooth", block: "start" });
     });
     trace.append(node);
   }
@@ -180,42 +177,34 @@ function renderBoard(warns) {
     const warn = inArea.some((r) => r.status === "warn");
     box.querySelector(".led").className = `led ${warn ? "warn" : inArea.length ? "ok" : ""}`;
   }
-  setDot("check", warns.length ? "warn" : "ok");
   setDot("home", warns.length ? "warn" : "ok");
 }
 
-function checkRow(r, expandable) {
+// One card per check, with the same content as before: what was found, what to do,
+// the details, the fix button and "why it matters".
+function checkCard(r) {
   const s = S();
-  const li = el("li", "check");
-  li.append(el("span", `dot ${r.status}`));
-  const main = el("div", "main");
-  main.append(el("div", "title", r.title), el("div", "line", r.found));
-  li.append(main);
-  li.append(el("span", "tag", s.category[r.category]));
-  if (r.fix) {
-    const btn = el("button", "small", s.fix);
-    btn.addEventListener("click", (ev) => {
-      ev.stopPropagation();
-      confirmFix(r);
-    });
-    li.append(btn);
-  }
-  if (!expandable) {
-    li.addEventListener("click", () => showPage("checks"));
-    return li;
-  }
-  li.append(el("span", "chev", "▶"));
-  const more = el("div", "more");
-  if (r.recommendation) more.append(el("p", "rec", r.recommendation));
+  const card = el("article", `check-card ${r.status}`);
+  const head = el("div", "check-head");
+  head.append(el("span", `dot ${r.status}`), el("h3", null, r.title), el("span", "tag", s.category[r.category]));
+  card.append(head, el("p", "found", r.found));
+  if (r.recommendation) card.append(el("p", "rec", r.recommendation));
   if (r.items.length) {
     const ul = el("ul");
     for (const i of r.items) ul.append(el("li", null, i));
-    more.append(ul);
+    card.append(ul);
   }
-  if (r.details) more.append(el("p", null, `${s.why} ${r.details}`));
-  li.append(more);
-  li.addEventListener("click", () => li.classList.toggle("open"));
-  return li;
+  if (r.fix) {
+    const btn = el("button", "small fix-btn", s.fix);
+    btn.addEventListener("click", () => confirmFix(r));
+    card.append(btn);
+  }
+  if (r.details) {
+    const d = el("details");
+    d.append(el("summary", null, s.whyQ), el("p", null, r.details));
+    card.append(d);
+  }
+  return card;
 }
 
 async function confirmFix(r) {
@@ -248,8 +237,10 @@ async function refreshBoost() {
   $("boost-card").classList.toggle("on", b.active);
   $("boost-title").textContent = s.boostTitle;
   $("boost-status").textContent = b.active ? s.boostOn : b.steps.length ? s.boostOff : s.boostNothing;
-  btn.title = b.active ? s.boostDisable : s.boostEnable;
+  btn.textContent = b.active ? s.boostDisable : s.boostEnable;
+  btn.classList.toggle("secondary", b.active);
   btn.disabled = !b.active && b.steps.length === 0;
+  $("boost-power").disabled = btn.disabled;
 }
 
 async function boostClick() {
@@ -324,7 +315,6 @@ async function refreshWidgetBtn(open) {
 async function loadClean() {
   $("clean-go").disabled = true;
   $("clean-go").textContent = S().scanning;
-  $("t-clean").textContent = "…";
   try {
     state.clean = await invoke("clean_scan", { lang });
   } catch (e) {
@@ -377,8 +367,6 @@ function updateCleanTotals() {
   const total = state.clean.reduce((a, c) => a + c.size, 0);
   const files = state.clean.reduce((a, c) => a + c.files, 0);
   const picked = pickedClean().reduce((a, c) => a + c.size, 0);
-  $("t-clean").textContent = fmtBytes(total);
-  $("t-clean").title = s.cleanFiles(files);
   setDot("clean", total >= 1024 ** 3 ? "warn" : "ok");
   $("nav-clean").textContent = total >= 100 * 1024 * 1024 ? fmtBytes(total) : "";
   const go = $("clean-go");
@@ -525,9 +513,70 @@ async function uninstall(p) {
   try {
     await invoke("program_uninstall", { id: p.id, lang });
     toast(s.uninstallStarted);
+    state.uninstalled = [...state.uninstalled.filter((u) => u.id !== p.id), { id: p.id, name: p.name }];
+    renderLeftoverBar();
   } catch (e) {
     fail(e);
   }
+}
+
+// After an uninstall: offer to look for what the program left behind.
+function renderLeftoverBar() {
+  const s = S();
+  const bar = $("leftover-bar");
+  bar.hidden = state.uninstalled.length === 0;
+  bar.replaceChildren(el("span", null, s.leftoverBar));
+  for (const u of state.uninstalled) {
+    const btn = el("button", "small", s.leftoverFind(u.name));
+    btn.addEventListener("click", () => findLeftovers(u));
+    bar.append(btn);
+  }
+}
+
+async function findLeftovers(u) {
+  const s = S();
+  let items;
+  try {
+    items = await invoke("leftovers_scan", { id: u.id, lang });
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  if (!items.length) {
+    toast(s.leftoverNone(u.name));
+    state.uninstalled = state.uninstalled.filter((x) => x.id !== u.id);
+    renderLeftoverBar();
+    return;
+  }
+  const ul = el("ul");
+  for (const i of items) {
+    const li = el("li", i.can_remove ? null : "off");
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.value = i.id;
+    box.checked = i.can_remove;
+    box.disabled = !i.can_remove;
+    const text = el("span");
+    const kind = i.kind === "dir" ? s.folder : s.regKey;
+    text.append(el("strong", null, `${kind}${i.size ? ` · ${fmtBytes(i.size)}` : ""}`), el("span", "step-detail", i.path), el("span", "step-detail", i.note));
+    label.append(box, text);
+    li.append(label);
+    ul.append(li);
+  }
+  const ok = await ask({ title: s.leftoverTitle(u.name), body: ul, note: s.leftoverNote, ok: s.leftoverOk, danger: true });
+  if (!ok) return;
+  const picked = [...ul.querySelectorAll("input:checked")].map((b) => b.value);
+  if (!picked.length) return;
+  try {
+    const r = await invoke("leftovers_remove", { id: u.id, items: picked, lang });
+    toast(s.leftoverDone(r.dirs, r.keys) + (r.failed.length ? `\n${s.leftoverFailed(r.failed.join(", "))}` : ""), r.failed.length > 0);
+    state.uninstalled = state.uninstalled.filter((x) => x.id !== u.id);
+    renderLeftoverBar();
+  } catch (e) {
+    fail(e);
+  }
+  await Promise.all([loadChanges(), loadPrograms()]);
 }
 
 /* ---------- Disk ---------- */
@@ -553,17 +602,9 @@ async function loadDrives() {
     card.append(title, bar, el("span", "sub", s.diskFree(fmtBytes(d.free), fmtBytes(d.total))));
     box.append(card);
   }
-  // Dashboard tile: the system drive (or the first one).
+  // Sidebar LED: the system drive (or the first one).
   const sys = state.drives.find((d) => /^c:/i.test(d.mount)) || state.drives[0];
-  if (sys) {
-    const used = 1 - sys.free / sys.total;
-    $("t-disk").textContent = fmtBytes(sys.free);
-    $("t-disk").classList.toggle("warn", used > 0.9);
-    $("t-disk-sub").textContent = s.diskFreeOn(sys.mount.replace(/\\$/, ""));
-    setDot("disk", used > 0.9 ? "warn" : "ok");
-  } else {
-    $("t-disk").textContent = "—";
-  }
+  if (sys) setDot("disk", sys.free / sys.total < 0.1 ? "warn" : "ok");
 }
 
 function sizedRow(item, max) {
@@ -640,6 +681,18 @@ async function runNetTest() {
 
 /* ---------- Change history ---------- */
 
+function changeRow(c) {
+  const s = S();
+  const li = el("li");
+  const main = el("div", "main");
+  main.append(el("div", "title", c.title), el("div", "line", `${c.before} → ${c.after}`));
+  const when = new Date(c.applied_at * 1000).toLocaleString(lang);
+  const btn = el("button", "secondary small", s.undo);
+  btn.addEventListener("click", () => undo(() => invoke("revert_fix", { id: c.check_id, lang })));
+  li.append(main, el("span", "tag", `${s.applied} ${when}`), btn);
+  return li;
+}
+
 async function loadChanges() {
   const s = S();
   let changes = [];
@@ -648,22 +701,16 @@ async function loadChanges() {
   } catch (e) {
     fail(e);
   }
+  const newest = [...changes].reverse();
   $("nav-history").textContent = changes.length || "";
   setDot("history", changes.length ? "info" : "");
   $("undo-all").disabled = changes.length === 0;
   const list = $("changes-list");
-  list.replaceChildren();
-  for (const c of [...changes].reverse()) {
-    const li = el("li");
-    const main = el("div", "main");
-    main.append(el("div", "title", c.title), el("div", "line", `${c.before} → ${c.after}`));
-    const when = new Date(c.applied_at * 1000).toLocaleString(lang);
-    const btn = el("button", "secondary small", s.undo);
-    btn.addEventListener("click", () => undo(() => invoke("revert_fix", { id: c.check_id, lang })));
-    li.append(main, el("span", "tag", `${s.applied} ${when}`), btn);
-    list.append(li);
-  }
+  list.replaceChildren(...newest.map(changeRow));
   if (!changes.length) list.append(el("li", "empty", s.changesEmpty));
+  // The main page shows the same list, like before, whenever there is anything to undo.
+  $("home-changes").hidden = changes.length === 0;
+  $("home-changes-list").replaceChildren(...newest.map(changeRow));
 }
 
 async function undo(fn) {
@@ -715,6 +762,8 @@ async function init() {
 
   $("rescan").addEventListener("click", loadAll);
   $("boost-btn").addEventListener("click", boostClick);
+  $("boost-power").addEventListener("click", boostClick);
+  $("home-undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));
   $("widget-btn").addEventListener("click", async () => {
     try {
       await refreshWidgetBtn(await invoke("toggle_widget"));

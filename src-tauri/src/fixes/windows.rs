@@ -88,6 +88,7 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                     priority::set(*pid, *previous);
                 }
             }
+            Undo::RegImport { file } => reg_import(file)?,
             Undo::Relaunch { exe } => {
                 let name = std::path::Path::new(exe)
                     .file_name()
@@ -260,4 +261,23 @@ pub fn close_apps(names: &[String]) -> (Vec<Undo>, Vec<String>, Vec<String>) {
         }
     }
     (undo, closed, still)
+}
+
+/// Bring back registry keys from a `.reg` backup.
+pub fn reg_import(file: &str) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let out = std::process::Command::new("reg")
+        .args(["import", file])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(t(
+            format!("Nie udało się przywrócić kopii rejestru {file}."),
+            format!("Could not restore the registry backup {file}."),
+        ))
+    }
 }

@@ -14,6 +14,7 @@ mod store;
 mod windows;
 
 pub use store::Change;
+pub(crate) use store::now;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FixPreview {
@@ -41,6 +42,8 @@ pub enum Undo {
     Priority { pid: u32, exe: String, previous: u32 },
     /// Start a program again that RigCheck closed for game optimization.
     Relaunch { exe: String },
+    /// Put deleted registry keys back from a backup made with `reg export`.
+    RegImport { file: String },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -195,6 +198,27 @@ pub(crate) fn is_applied(id: &str) -> bool {
 /// Append a line to RigCheck's log file.
 pub(crate) fn log(line: &str) {
     store::log(line)
+}
+
+/// Record a change that has already been made, with the steps that undo it.
+pub(crate) fn record_done(id: &str, title: String, before: String, after: String, undo: Vec<Undo>) -> Result<Change, String> {
+    let mut changes = store::load()?;
+    let change = Change {
+        check_id: id.to_string(),
+        title,
+        before,
+        after,
+        applied_at: store::now(),
+        boost: false,
+        undo,
+    };
+    record(&mut changes, change.clone())?;
+    Ok(change)
+}
+
+/// Folder where RigCheck keeps backups (e.g. registry exports).
+pub(crate) fn backup_dir() -> std::path::PathBuf {
+    store::dir().join("backup")
 }
 
 /// Write one value under HKEY_CURRENT_USER as a recorded change that can be
