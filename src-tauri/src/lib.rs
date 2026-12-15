@@ -1,22 +1,26 @@
 mod autostart;
 mod checks;
 mod cleaner;
+mod cooling;
+mod cpuinfo;
 mod crashes;
 mod disk;
 mod fixes;
 mod gameperf;
+mod gamenet;
 mod games;
 mod hw;
 mod i18n;
 mod leftovers;
 mod nettest;
+mod pdh;
 mod programs;
 mod shell;
 mod specs;
 
 use checks::CheckResult;
 use fixes::Change;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Language of the Windows UI: "pl" or "en".
 #[tauri::command]
@@ -207,6 +211,13 @@ async fn perf_measure(app: tauri::AppHandle, lang: String) -> Result<gameperf::M
     gameperf::measure(pm)
 }
 
+/// Graphics driver and Windows build now vs. the last measurement.
+#[tauri::command]
+async fn driver_watch(lang: String) -> gameperf::DriverWatch {
+    i18n::set_language(&lang);
+    gameperf::driver_watch()
+}
+
 #[tauri::command]
 async fn perf_history() -> Vec<gameperf::Measurement> {
     gameperf::history()
@@ -217,6 +228,27 @@ async fn perf_history() -> Vec<gameperf::Measurement> {
 async fn network_loaded_test(lang: String) -> Result<nettest::LoadedTest, String> {
     i18n::set_language(&lang);
     nettest::run_loaded()
+}
+
+/// Which server the running game uses and where lag comes from (~70 s, asks for admin).
+#[tauri::command]
+async fn game_net_test(lang: String) -> Result<gamenet::GameNet, String> {
+    i18n::set_language(&lang);
+    gamenet::run()
+}
+
+/// Saved cooling tests and how the latest compares with the first.
+#[tauri::command]
+async fn cooling_report(lang: String) -> cooling::CoolingReport {
+    i18n::set_language(&lang);
+    cooling::report()
+}
+
+/// 90 s full CPU load to compare cooling over time. Only on click.
+#[tauri::command]
+async fn cooling_run(lang: String) -> Result<cooling::CoolingReport, String> {
+    i18n::set_language(&lang);
+    cooling::run()
 }
 
 /// Specs for the forum report.
@@ -301,14 +333,23 @@ pub fn run() {
             crashes_scan,
             perf_measure,
             perf_history,
+            driver_watch,
             network_loaded_test,
-            specs
+            specs,
+            game_net_test,
+            cooling_report,
+            cooling_run
         ])
         .on_window_event(|window, event| {
             // Closing the main window closes the widget too and quits.
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "main" {
                     window.app_handle().exit(0);
+                }
+                // The widget's own X closes it too; tell the main window so
+                // its show/hide button stays right.
+                if window.label() == WIDGET {
+                    let _ = window.app_handle().emit_to("main", "widget-changed", false);
                 }
             }
             // Remember where the user put the widget.

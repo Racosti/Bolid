@@ -19,6 +19,32 @@ pub fn check() -> CheckResult {
     let background =
         super::reg_dword(HKEY_CURRENT_USER, KEY, "HistoricalCaptureEnabled").unwrap_or(0) != 0;
     let capture = super::reg_dword(HKEY_CURRENT_USER, KEY, "AppCaptureEnabled").unwrap_or(1) != 0;
+    // Dual-CCD Ryzen X3D: Windows finds games through Game Bar to park the
+    // cores without 3D V-Cache, so RigCheck leaves capture settings alone.
+    if crate::cpuinfo::dual_ccd_x3d(&crate::cpuinfo::get().name) {
+        return CheckResult {
+            id: ID,
+            title: title(),
+            category: CAT,
+            fixable: false,
+            fix: None,
+            status: Status::Info,
+            found: if background {
+                t("Nagrywanie w tle jest włączone", "Background recording is on")
+            } else {
+                t("Nagrywanie w tle wyłączone", "Background recording off")
+            },
+            recommendation: t(
+                "Na Twoim procesorze (Ryzen X3D z dwoma CCD) zostaw Xbox Game Bar włączony: Windows dzięki niemu rozpoznaje gry i przenosi je na rdzenie z 3D V-Cache. Samo „Nagraj to, co się stało” możesz wyłączyć ręcznie w Ustawienia → Granie → Przechwytywanie.",
+                "On your processor (dual-CCD Ryzen X3D) keep Xbox Game Bar on: Windows uses it to recognise games and move them to the 3D V-Cache cores. You can turn off just \"Record what happened\" yourself in Settings → Gaming → Captures.",
+            ),
+            details: t(
+                "Wcześniejsze wersje RigCheck wyłączały tu nagrywanie w tle. Jeśli to zrobiły, możesz to cofnąć w Historii zmian.",
+                "Earlier RigCheck versions turned background recording off here. If they did, you can undo it in Change history.",
+            ),
+            items: vec![],
+        };
+    }
     CheckResult {
         id: ID,
         title: title(),

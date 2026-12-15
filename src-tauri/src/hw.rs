@@ -28,6 +28,8 @@ struct State {
     components: Option<Components>,
     /// None = not tried yet, Some(false) = nvidia-smi is not available.
     nvidia_smi: Option<bool>,
+    /// Windows' own "GPU Adapter Memory" counters (what Task Manager shows).
+    gpu_mem: Option<gpu_mem::Query>,
 }
 
 /// The readers hold OS handles (PDH, WMI) that must stay on one thread, so a
@@ -45,6 +47,7 @@ pub fn stats() -> HwStats {
                     gpus: Gpus::new_with_refreshed_list().ok(),
                     components: Components::new_with_refreshed_list().ok(),
                     nvidia_smi: None,
+                    gpu_mem: gpu_mem::Query::open(),
                 });
                 let _ = reply.send(read(st));
             }
@@ -82,9 +85,15 @@ fn read(st: &mut State) -> HwStats {
         if let Some(g) = gpus.iter().max_by_key(|g| g.total_memory().unwrap_or(0)) {
             out.gpu_name = g.model().map(str::to_string);
             out.gpu_pct = g.usage();
-            out.vram_used_gb = g.used_memory().map(|b| b as f32 / GB);
         }
     }
+    // sysinfo only counts RigCheck's own GPU memory, so the system-wide
+    // counters are used instead. Integrated graphics have (almost) no
+    // dedicated memory and use shared RAM, so that is shown for them.
+    out.vram_used_gb = st.gpu_mem.as_ref().and_then(|q| q.read()).map(|(dedicated, shared)| {
+        let bytes = if dedicated >= 256.0 * 1024.0 * 1024.0 { dedicated } else { shared };
+        bytes as f32 / GB
+    });
 
     if let Some(c) = st.components.as_mut() {
         c.refresh(false);
@@ -110,6 +119,104 @@ fn read(st: &mut State) -> HwStats {
         }
     }
     out
+}
+
+#[cfg(windows)]
+mod gpu_mem {
+    use windows_sys::Win32::System::Performance::{
+        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+        PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA,
+    };
+
+    pub struct Query {
+        query: PDH_HQUERY,
+        dedicated: PDH_HCOUNTER,
+        shared: PDH_HCOUNTER,
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    impl Query {
+        pub fn open() -> Option<Self> {
+            let dedicated_path = wide(r"\GPU Adapter Memory(*)\Dedicated Usage");
+            let shared_path = wide(r"\GPU Adapter Memory(*)\Shared Usage");
+            // SAFETY: plain PDH calls with valid out-pointers; the query is
+            // closed again on any failure and in Drop.
+            unsafe {
+                let mut query: PDH_HQUERY = std::ptr::null_mut();
+                if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+                    return None;
+                }
+                let mut dedicated: PDH_HCOUNTER = std::ptr::null_mut();
+                let mut shared: PDH_HCOUNTER = std::ptr::null_mut();
+                if PdhAddEnglishCounterW(query, dedicated_path.as_ptr(), 0, &mut dedicated) != 0
+                    || PdhAddEnglishCounterW(query, shared_path.as_ptr(), 0, &mut shared) != 0
+                {
+                    PdhCloseQuery(query);
+                    return None;
+                }
+                Some(Query { query, dedicated, shared })
+            }
+        }
+
+        /// Bytes in use on the busiest adapter: (dedicated, shared).
+        pub fn read(&self) -> Option<(f64, f64)> {
+            // SAFETY: the handles stay valid until Drop.
+            unsafe {
+                if PdhCollectQueryData(self.query) != 0 {
+                    return None;
+                }
+                Some((largest(self.dedicated)?, largest(self.shared)?))
+            }
+        }
+    }
+
+    impl Drop for Query {
+        fn drop(&mut self) {
+            // SAFETY: the query was opened in `open` and is closed only here.
+            unsafe {
+                PdhCloseQuery(self.query);
+            }
+        }
+    }
+
+    /// Largest value over all instances (one per GPU) of a counter.
+    unsafe fn largest(counter: PDH_HCOUNTER) -> Option<f64> {
+        let mut size = 0u32;
+        let mut count = 0u32;
+        let first = PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, std::ptr::null_mut());
+        if first != PDH_MORE_DATA || size == 0 {
+            return None;
+        }
+        let item = std::mem::size_of::<PDH_FMT_COUNTERVALUE_ITEM_W>();
+        // The buffer also holds the instance names after the items.
+        let mut buf: Vec<PDH_FMT_COUNTERVALUE_ITEM_W> =
+            (0..(size as usize).div_ceil(item)).map(|_| Default::default()).collect();
+        if PdhGetFormattedCounterArrayW(counter, PDH_FMT_DOUBLE, &mut size, &mut count, buf.as_mut_ptr()) != 0 {
+            return None;
+        }
+        buf.iter()
+            .take(count as usize)
+            // 0 = valid data, 1 = valid new data.
+            .filter(|i| i.FmtValue.CStatus <= 1)
+            .map(|i| i.FmtValue.Anonymous.doubleValue)
+            .reduce(f64::max)
+    }
+}
+
+#[cfg(not(windows))]
+mod gpu_mem {
+    pub struct Query;
+    impl Query {
+        pub fn open() -> Option<Self> {
+            None
+        }
+        pub fn read(&self) -> Option<(f64, f64)> {
+            None
+        }
+    }
 }
 
 /// Parses "65, 37" (temperature, utilization) from nvidia-smi.
