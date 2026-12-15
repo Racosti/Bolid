@@ -122,7 +122,24 @@ fn read(path: &str, name: &str) -> Option<RegVal> {
     if let Ok(v) = key.get_value::<u32, _>(name) {
         return Some(RegVal::Dword(v));
     }
-    key.get_value::<String, _>(name).ok().map(RegVal::String)
+    if let Ok(v) = key.get_value::<String, _>(name) {
+        return Some(RegVal::String(v));
+    }
+    match key.get_raw_value(name) {
+        Ok(v) if v.vtype == winreg::enums::RegType::REG_BINARY => Some(RegVal::Binary(v.bytes.to_vec())),
+        _ => None,
+    }
+}
+
+/// Write a value and return the step that puts the previous one back.
+pub fn set_value(path: &str, name: &str, value: RegVal) -> Result<Undo, String> {
+    let previous = read(path, name);
+    write(path, name, &value)?;
+    Ok(Undo::RegValue {
+        path: path.into(),
+        name: name.into(),
+        previous,
+    })
 }
 
 fn write(path: &str, name: &str, value: &RegVal) -> Result<(), String> {
@@ -132,6 +149,13 @@ fn write(path: &str, name: &str, value: &RegVal) -> Result<(), String> {
     match value {
         RegVal::Dword(v) => key.set_value(name, v),
         RegVal::String(s) => key.set_value(name, s),
+        RegVal::Binary(b) => key.set_raw_value(
+            name,
+            &winreg::RegValue {
+                bytes: std::borrow::Cow::Borrowed(b),
+                vtype: winreg::enums::RegType::REG_BINARY,
+            },
+        ),
     }
     .map_err(|e| e.to_string())
 }

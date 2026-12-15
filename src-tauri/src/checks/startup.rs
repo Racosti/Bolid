@@ -52,8 +52,8 @@ pub fn check() -> CheckResult {
         found: t(format!("Programów startujących z Windows: {n}"), format!("Apps starting with Windows: {n}")),
         recommendation: if n > 10 {
             t(
-                "Sporo programów startuje z systemem. Wyłącz zbędne w Menedżer zadań → Aplikacje autostartu.",
-                "Quite a few apps start with Windows. Disable the ones you don't need in Task Manager → Startup apps.",
+                "Sporo programów startuje z systemem. Wyłącz zbędne w zakładce Autostart (da się to cofnąć).",
+                "Quite a few apps start with Windows. Switch off the ones you don't need on the Startup page (can be undone).",
             )
         } else {
             super::nothing_to_change()
