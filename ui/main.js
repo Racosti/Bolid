@@ -17,6 +17,8 @@ const state = {
   games: null, // { games, gpus, can_choose_gpu }
   crashes: null,
   perf: [], // saved measurements, oldest first
+  watch: null, // graphics driver / Windows build now vs. last measurement
+  cooling: null, // cooling log
   net: null, // last connection test, for the forum report
   load: null, // last loaded (bufferbloat) test, for the forum report
 };
@@ -97,6 +99,7 @@ function applyStaticText() {
   for (const e of document.querySelectorAll("[data-i18n-title]")) e.title = S()[e.dataset.i18nTitle];
   for (const b of document.querySelectorAll(".lang-btn")) b.classList.toggle("active", b.dataset.lang === lang);
   $("programs-search").placeholder = S().search;
+  setHealthSub();
 }
 
 /* ---------- Navigation ---------- */
@@ -172,7 +175,7 @@ function renderBoard(warns) {
     node.append(pad, el("span", "n", s.area[a]), r);
     node.addEventListener("click", () => {
       state.checkFilter = bad.length ? "warn" : "all";
-      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
+      for (const x of document.querySelectorAll(".seg-btn[data-filter]")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
       renderChecks();
       $("checks-summary").scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -678,7 +681,7 @@ function renderGames() {
   const hdd = g.games.filter((x) => x.drive === "HDD").length;
   $("games-summary").textContent = s.gamesSummary(g.games.length, hdd);
   $("nav-games").textContent = hdd || "";
-  setDot("games", hdd ? "warn" : g.games.length ? "ok" : "");
+  renderGamesDot();
   const list = $("games-list");
   list.replaceChildren();
   for (const x of g.games) {
@@ -707,6 +710,14 @@ function renderGames() {
   if (!g.games.length) list.append(el("li", "empty", s.gamesEmpty));
 }
 
+function renderGamesDot() {
+  const g = state.games || { games: [] };
+  const hdd = g.games.some((x) => x.drive === "HDD");
+  const w = state.watch;
+  const changed = w && (w.driver_changed || w.os_changed);
+  setDot("games", hdd || changed ? "warn" : g.games.length ? "ok" : "");
+}
+
 async function setGameGpu(x) {
   const s = S();
   let p;
@@ -725,6 +736,27 @@ async function setGameGpu(x) {
     fail(e);
   }
   await Promise.all([loadGames(), loadChanges()]);
+}
+
+/* ---------- Tabs inside a page ---------- */
+
+const tabs = { games: "library", health: "crashes" };
+
+function showTab(group, tab) {
+  tabs[group] = tab;
+  for (const b of document.querySelectorAll(`[data-tabs="${group}"] .seg-btn`)) b.classList.toggle("active", b.dataset.tab === tab);
+  for (const p of document.querySelectorAll(`[data-panel^="${group}:"]`)) p.hidden = p.dataset.panel !== `${group}:${tab}`;
+  if (group === "games") $("games-scan").hidden = tab !== "library";
+  if (group === "games" && tab === "perf") loadDriverWatch();
+  if (group === "health") {
+    $("crashes-scan").hidden = tab !== "crashes";
+    setHealthSub();
+    if (tab === "cooling" && state.cooling === null) loadCooling();
+  }
+}
+
+function setHealthSub() {
+  $("health-sub").textContent = tabs.health === "cooling" ? S().coolSub : S().crashesSub;
 }
 
 /* ---------- Smoothness measurement ---------- */
@@ -746,34 +778,73 @@ function readout(label, value, warn) {
   return d;
 }
 
+// A list with one LED per line: amber = something to act on, green = fine.
+function ledList(id, items, empty) {
+  const ul = $(id);
+  ul.replaceChildren();
+  for (const it of items) {
+    const li = el("li");
+    li.append(el("span", `led ${it.warn ? "warn" : "ok"}`), el("span", null, it.text));
+    ul.append(li);
+  }
+  if (!items.length && empty) ul.append(el("li", "empty", empty));
+}
+
+// What differs between two measurements of the same game (for an honest A/B).
+function differences(a, b) {
+  const s = S();
+  const out = [];
+  if (a.boost !== b.boost) out.push(s.diffBoost(b.boost));
+  if (a.driver && b.driver && a.driver !== b.driver) out.push(s.diffDriver(a.driver, b.driver));
+  if (a.os_build && b.os_build && a.os_build !== b.os_build) out.push(s.diffOs(a.os_build, b.os_build));
+  const ao = a.overlays || [];
+  const bo = b.overlays || [];
+  const added = bo.filter((x) => !ao.includes(x));
+  const removed = ao.filter((x) => !bo.includes(x));
+  if (added.length || removed.length) out.push(s.diffOverlays(added, removed));
+  return out;
+}
+
 function renderPerf() {
   const s = S();
   const m = state.perf[state.perf.length - 1];
   $("perf-body").hidden = !m;
+  $("perf-detail").hidden = !m;
+  setDot("tab-perf", "");
   if (!m) return;
   const f = m.fps;
   const th = m.throttle;
-  const box = $("perf-readouts");
-  box.replaceChildren(
+  $("perf-readouts").replaceChildren(
     readout(s.perfAvg, f ? fmt0(f.avg_fps) : "—"),
     readout(s.perfLow, f ? fmt0(f.low1_fps) : "—", f && f.low1_fps < f.avg_fps * 0.5),
-    readout(s.perfMax, f ? `${fmt0(f.max_frame_ms)} ms` : "—", f && f.max_frame_ms >= 100),
     readout(s.perfStutter, f ? fmt0(f.stutters) : "—", f && f.stutters > 10),
+    readout(s.perfLatency, m.latency_ms == null ? "—" : `${fmt0(m.latency_ms)} ms`),
+    readout(s.perfBound, m.bound ? s.bound[m.bound] : "—"),
     readout(s.perfCpu, th.cpu_min_limit == null ? "—" : `${fmt0(th.cpu_limited_pct)}%`, th.cpu_limited_pct >= 20),
     readout(s.perfGpu, th.gpu_thermal_pct == null ? "—" : `${fmt0(th.gpu_thermal_pct)}%`, th.gpu_thermal_pct >= 10),
   );
   const when = new Date(m.at * 1000).toLocaleString(lang);
-  const notes = $("perf-notes");
-  notes.replaceChildren(el("li", "perf-meta", s.perfLast(m.game, when, m.boost)), ...m.notes.map((n) => el("li", null, n)));
-  // Honest before/after: the latest result for the same game with optimization the other way.
-  const other = [...state.perf].reverse().find((x) => x.game === m.game && x.boost !== m.boost && x.fps);
+  const meta = [s.perfLast(m.game, when, m.boost)];
+  if (m.driver) meta.push(s.perfDriver(m.driver));
+  if ((m.overlays || []).length) meta.push(s.perfOverlays(m.overlays.join(", ")));
+  if (m.latency_kind) meta.push(s.latencyKind(m.latency_kind));
+  $("perf-meta").textContent = meta.join(" · ");
+
+  const causes = (m.causes || []).map((c) => ({ text: c, warn: true }));
+  ledList("perf-causes", causes, f ? (f.stutters ? s.causesNone : s.noStutters) : s.causesNoFps);
+  const advice = [...(m.advice || []).map((a) => ({ text: a, warn: true })), ...m.notes.map((n) => ({ text: n, warn: false }))];
+  ledList("perf-advice", advice);
+
+  // Honest before/after: the previous measurement of the same game, and what changed in between.
+  const prev = [...state.perf].slice(0, -1).reverse().find((x) => x.game === m.game && x.fps);
   let text = "";
-  if (f && other) {
-    const on = m.boost ? m : other;
-    const off = m.boost ? other : m;
-    const v = (x) => ({ avg: fmt0(x.fps.avg_fps), low: fmt0(x.fps.low1_fps) });
-    const diff = (100 * (on.fps.low1_fps - off.fps.low1_fps)) / off.fps.low1_fps;
-    text = `${s.perfCompare(v(on), v(off))} ${Math.abs(diff) < 5 ? s.perfSame : diff > 0 ? s.perfBetter(Math.round(diff)) : s.perfWorse(Math.round(-diff))}`;
+  if (f && prev) {
+    const diff = (100 * (f.low1_fps - prev.fps.low1_fps)) / prev.fps.low1_fps;
+    const changed = differences(prev, m);
+    text = s.perfVsPrev(fmt0(prev.fps.avg_fps), fmt0(prev.fps.low1_fps), fmt0(f.avg_fps), fmt0(f.low1_fps), Math.round(diff));
+    text += " " + (changed.length ? s.perfChanged(changed.join("; ")) : s.perfNothingChanged);
+    if (Math.abs(diff) < 5) text += " " + s.perfSame;
+    else if (diff < 0 && prev.driver && m.driver && prev.driver !== m.driver) text += " " + s.perfDriverWorse(prev.driver);
   } else if (f) {
     text = s.perfNeedOther(m.boost);
   }
@@ -795,12 +866,156 @@ async function measurePerf() {
     const m = await invoke("perf_measure", { lang });
     state.perf = [...state.perf, m];
     renderPerf();
+    loadDriverWatch();
   } catch (e) {
     fail(e);
   } finally {
     clearInterval(timer);
     btn.disabled = false;
     btn.textContent = S().perfRun;
+  }
+}
+
+/* ---------- Driver watch ---------- */
+
+async function loadDriverWatch() {
+  try {
+    state.watch = await invoke("driver_watch", { lang });
+  } catch {
+    state.watch = null;
+  }
+  renderDriverWatch();
+}
+
+function renderDriverWatch() {
+  const s = S();
+  const w = state.watch;
+  const bar = $("driver-watch");
+  const changed = w && (w.driver_changed || w.os_changed);
+  bar.hidden = !changed;
+  setDot("tab-perf", changed ? "warn" : "");
+  if (state.games) renderGamesDot();
+  if (!changed) return;
+  const parts = [];
+  if (w.driver_changed) parts.push(s.watchDriver(w.last_driver, w.driver));
+  if (w.os_changed) parts.push(s.watchOs(w.last_os, w.os_build));
+  bar.replaceChildren(el("span", null, `${parts.join(" ")} ${s.watchAsk(w.last_game)}`));
+  if (w.vendor) {
+    const b = el("button", "small secondary", s.watchArchive);
+    b.addEventListener("click", () => invoke("open_windows", { page: `drivers_${w.vendor}`, lang }).catch(fail));
+    bar.append(b);
+  }
+}
+
+/* ---------- Game server test ---------- */
+
+async function runServerTest() {
+  const s = S();
+  if (!(await ask({ title: s.serverAskTitle, body: el("p", null, s.serverAskBody), note: s.serverAskNote, ok: s.serverAskOk }))) return;
+  const btn = $("server-btn");
+  btn.disabled = true;
+  let left = 75;
+  btn.textContent = s.serverRunning(left);
+  const timer = setInterval(() => {
+    left = Math.max(0, left - 1);
+    btn.textContent = S().serverRunning(left);
+  }, 1000);
+  try {
+    const r = await invoke("game_net_test", { lang });
+    $("server-result").hidden = false;
+    $("server-meta").textContent = s.serverMeta(r.game, r.server);
+    $("server-verdict").textContent = r.verdict;
+    const rows = $("server-rows");
+    rows.replaceChildren();
+    for (const x of r.targets) {
+      const tr = el("tr");
+      const bad = (cls, v) => {
+        const td = el("td", cls ? "bad" : null, v);
+        return td;
+      };
+      tr.append(
+        el("td", null, `${x.name} (${x.address})`),
+        bad(false, x.avg_ms == null ? "—" : `${fmt0(x.avg_ms)} ms`),
+        bad((x.jitter_ms || 0) >= 8, x.jitter_ms == null ? "—" : `${fmt0(x.jitter_ms)} ms`),
+        bad(x.loss_pct >= 2, `${fmt0(x.loss_pct)}%`),
+        el("td", null, x.min_ms == null ? "—" : `${x.min_ms}–${x.max_ms} ms`),
+      );
+      rows.append(tr);
+    }
+    ledList("server-notes", r.notes.map((n) => ({ text: n, warn: true })));
+  } catch (e) {
+    fail(e);
+  } finally {
+    clearInterval(timer);
+    btn.disabled = false;
+    btn.textContent = S().serverRun;
+  }
+}
+
+/* ---------- Cooling log ---------- */
+
+async function loadCooling() {
+  try {
+    state.cooling = await invoke("cooling_report", { lang });
+  } catch (e) {
+    state.cooling = { runs: [], verdict: "", days_since: null };
+    fail(e);
+  }
+  renderCooling();
+}
+
+function renderCooling() {
+  const s = S();
+  const c = state.cooling;
+  if (!c) return;
+  $("cool-verdict").textContent = c.verdict;
+  const due = c.days_since == null || c.days_since >= 45;
+  setDot("tab-cooling", due ? "info" : "ok");
+  const max = Math.max(1, ...c.runs.map((r) => r.score));
+  const list = $("cool-list");
+  list.replaceChildren();
+  for (const r of [...c.runs].reverse()) {
+    const li = el("li");
+    const main = el("div", "main");
+    const details = [
+      r.perf_pct == null ? null : s.coolClock(fmt0(r.perf_pct)),
+      r.min_limit == null ? null : s.coolLimit(fmt0(r.min_limit)),
+      r.cpu_temp == null ? null : `${fmt0(r.cpu_temp)}°C`,
+      r.on_battery ? s.coolBattery : null,
+    ].filter(Boolean);
+    main.append(el("div", "title", new Date(r.at * 1000).toLocaleString(lang)), el("div", "line", details.join(" · ")));
+    const bar = el("div", "size-bar");
+    const b = el("span", "bar");
+    const fill = el("span");
+    fill.style.width = `${(100 * r.score) / max}%`;
+    b.append(fill);
+    bar.append(b);
+    li.append(main, bar, el("span", "num", fmt0(r.score)));
+    list.append(li);
+  }
+  if (!c.runs.length) list.append(el("li", "empty", s.coolEmpty));
+}
+
+async function runCooling() {
+  const s = S();
+  if (!(await ask({ title: s.coolAskTitle, body: el("p", null, s.coolAskBody), note: s.coolAskNote, ok: s.coolAskOk }))) return;
+  const btn = $("cool-btn");
+  btn.disabled = true;
+  let left = 90;
+  btn.textContent = s.coolRunning(left);
+  const timer = setInterval(() => {
+    left = Math.max(0, left - 1);
+    btn.textContent = S().coolRunning(left);
+  }, 1000);
+  try {
+    state.cooling = await invoke("cooling_run", { lang });
+    renderCooling();
+  } catch (e) {
+    fail(e);
+  } finally {
+    clearInterval(timer);
+    btn.disabled = false;
+    btn.textContent = S().coolRun;
   }
 }
 
@@ -890,6 +1105,11 @@ async function showReport() {
       for (const [name, p] of [[s.loadIdle, state.load.idle], [s.loadDown, state.load.download], [s.loadUp, state.load.upload]])
         lines.push(`    ${name}: ping ${ms(p.ping_ms)}${p.mbps == null ? "" : `, ${Math.round(p.mbps)} Mb/s`}`);
     }
+  }
+  const m = state.perf[state.perf.length - 1];
+  if (m && m.fps) {
+    lines.push("", `[${s.perfTitle}]`, `- ${m.game}: ${Math.round(m.fps.avg_fps)} FPS, 1% low ${Math.round(m.fps.low1_fps)}, ${s.perfStutter.toLowerCase()} ${m.fps.stutters}${m.driver ? `, driver ${m.driver}` : ""}`);
+    for (const c of m.causes || []) lines.push(`    ${c}`);
   }
   const text = lines.join("\n");
   const area = el("textarea", "report");
@@ -1059,6 +1279,8 @@ function loadAll() {
   if (state.programs !== null) loadPrograms();
   if (state.games !== null) loadGames();
   if (state.crashes !== null) loadCrashes();
+  if (state.cooling !== null) loadCooling();
+  if (state.watch !== null) loadDriverWatch();
 }
 
 async function setLang(newLang) {
@@ -1084,10 +1306,10 @@ async function init() {
   for (const b of document.querySelectorAll("[data-open]"))
     b.addEventListener("click", () => invoke("open_windows", { page: b.dataset.open, lang }).catch(fail));
   for (const b of document.querySelectorAll(".lang-btn")) b.addEventListener("click", () => setLang(b.dataset.lang));
-  for (const b of document.querySelectorAll(".seg-btn"))
+  for (const b of document.querySelectorAll(".seg-btn[data-filter]"))
     b.addEventListener("click", () => {
       state.checkFilter = b.dataset.filter;
-      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x === b);
+      for (const x of document.querySelectorAll(".seg-btn[data-filter]")) x.classList.toggle("active", x === b);
       renderChecks();
     });
 
@@ -1116,6 +1338,10 @@ async function init() {
   $("games-scan").addEventListener("click", loadGames);
   $("perf-btn").addEventListener("click", measurePerf);
   $("crashes-scan").addEventListener("click", loadCrashes);
+  $("server-btn").addEventListener("click", runServerTest);
+  $("cool-btn").addEventListener("click", runCooling);
+  for (const b of document.querySelectorAll("[data-tabs] .seg-btn"))
+    b.addEventListener("click", () => showTab(b.closest("[data-tabs]").dataset.tabs, b.dataset.tab));
   $("undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));
   document.addEventListener("visibilitychange", pollLive);
   // The widget can be closed from its own X; keep the button in step.

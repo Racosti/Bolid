@@ -8,7 +8,10 @@ use serde::Serialize;
 
 pub(crate) use crate::i18n::t;
 
+mod anticheat;
 pub(crate) mod background;
+mod cpu_health;
+mod cpu_scheduling;
 mod disk_health;
 mod display;
 mod game_dvr;
@@ -112,6 +115,8 @@ impl CheckResult {
 pub fn run_all() -> Vec<CheckResult> {
     let mut results = vec![
         memory::check(),
+        cpu_health::check(),
+        cpu_scheduling::check(),
         ram_usage::check(),
         storage::check(),
         disk_health::check(),
@@ -127,6 +132,7 @@ pub fn run_all() -> Vec<CheckResult> {
         network::check(),
         mouse::check(),
         memory_integrity::check(),
+        anticheat::check(),
         background::check(),
         game_priority::check(),
         startup::check(),

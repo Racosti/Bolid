@@ -5,7 +5,7 @@ use super::{t, Category, CheckResult, Status};
 const ID: &str = "power_plan";
 const CAT: Category = Category::Windows;
 
-const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+pub const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
 pub const HIGH: &str = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
 const POWER_SAVER: &str = "a1841308-3541-4fab-bc81-f71556f20b4a";
 const ULTIMATE: &str = "e9a42b02-d5df-448d-aa00-03f14749eb61";
@@ -74,6 +74,31 @@ pub fn check() -> CheckResult {
             )
         }
     };
+    if crate::cpuinfo::dual_ccd_x3d(&crate::cpuinfo::get().name) {
+        let balanced = guid == BALANCED;
+        return CheckResult {
+            id: ID,
+            title: title(),
+            category: CAT,
+            fixable: false,
+            fix: None,
+            status: if balanced { Status::Ok } else { Status::Warn },
+            found: if balanced { t("Zrównoważony", "Balanced") } else { t("Inny niż „Zrównoważony”", "Not \"Balanced\"") },
+            recommendation: if balanced {
+                super::nothing_to_change()
+            } else {
+                t(
+                    "Na Ryzenie X3D z dwoma CCD przełącz na „Zrównoważony” (Panel sterowania → Opcje zasilania). AMD wymaga go do parkowania rdzeni bez 3D V-Cache.",
+                    "On a dual-CCD Ryzen X3D switch to \"Balanced\" (Control Panel → Power Options). AMD needs it to park the cores without 3D V-Cache.",
+                )
+            },
+            details: t(
+                "Plan „Wysoka wydajność” wyłącza parkowanie rdzeni, przez co gry mogą trafiać na rdzenie bez dodatkowej pamięci podręcznej i działać wolniej.",
+                "\"High performance\" disables core parking, so games can land on the cores without the extra cache and run slower.",
+            ),
+            items: vec![],
+        };
+    }
     let (status, found) = match guid.as_str() {
         HIGH => (Status::Ok, t("Wysoka wydajność", "High performance")),
         ULTIMATE => (Status::Ok, t("Najwyższa wydajność", "Ultimate performance")),
