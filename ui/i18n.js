@@ -210,6 +210,8 @@ const UI = {
     reportOk: "W porządku",
     reportInfo: "Informacje",
     reportNone: "brak",
+    reportNet: "Połączenie",
+    reportLoad: "Ping pod obciążeniem, ocena",
   },
   en: {
     winMin: "Minimize",
@@ -419,5 +421,7 @@ const UI = {
     reportOk: "Fine",
     reportInfo: "Information",
     reportNone: "none",
+    reportNet: "Connection",
+    reportLoad: "Ping under load, grade",
   },
 };

@@ -16,7 +16,7 @@ mod specs;
 
 use checks::CheckResult;
 use fixes::Change;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// Language of the Windows UI: "pl" or "en".
 #[tauri::command]
@@ -309,6 +309,11 @@ pub fn run() {
             if let tauri::WindowEvent::Destroyed = event {
                 if window.label() == "main" {
                     window.app_handle().exit(0);
+                }
+                // The widget's own X closes it too; tell the main window so
+                // its show/hide button stays right.
+                if window.label() == WIDGET {
+                    let _ = window.app_handle().emit_to("main", "widget-changed", false);
                 }
             }
             // Remember where the user put the widget.

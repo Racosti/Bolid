@@ -17,6 +17,8 @@ const state = {
   games: null, // { games, gpus, can_choose_gpu }
   crashes: null,
   perf: [], // saved measurements, oldest first
+  net: null, // last connection test, for the forum report
+  load: null, // last loaded (bufferbloat) test, for the forum report
 };
 const $ = (id) => document.getElementById(id);
 
@@ -374,8 +376,10 @@ function updateCleanTotals() {
   const total = state.clean.reduce((a, c) => a + c.size, 0);
   const files = state.clean.reduce((a, c) => a + c.files, 0);
   const picked = pickedClean().reduce((a, c) => a + c.size, 0);
-  setDot("clean", total >= 1024 ** 3 ? "warn" : "ok");
-  $("nav-clean").textContent = total >= 100 * 1024 * 1024 ? fmtBytes(total) : "";
+  // The sidebar shows what "Clean selected" would free, so the two numbers
+  // match (the Recycle Bin and other opt-in groups count only when ticked).
+  setDot("clean", picked >= 1024 ** 3 ? "warn" : "ok");
+  $("nav-clean").textContent = picked >= 100 * 1024 * 1024 ? fmtBytes(picked) : "";
   const go = $("clean-go");
   go.disabled = picked === 0;
   go.textContent = picked ? s.cleanGo(fmtBytes(picked)) : s.cleanNothing;
@@ -873,6 +877,20 @@ async function showReport() {
   group("info", s.reportInfo);
   const ok = state.checks.filter((r) => r.status === "ok");
   lines.push("", `[${s.reportOk}]`, ok.map((r) => r.title).join(", ") || `- ${s.reportNone}`);
+  if (state.net || state.load) {
+    const ms = (v) => (v == null ? "—" : `${Math.round(v)} ms`);
+    lines.push("", `[${s.reportNet}]`);
+    if (state.net) {
+      lines.push(`- ${state.net.verdict}`);
+      for (const r of state.net.targets)
+        lines.push(`    ${r.name} (${r.address}): ping ${ms(r.avg_ms)}, jitter ${ms(r.jitter_ms)}, ${s.netLoss.toLowerCase()} ${Math.round(r.loss_pct)}%`);
+    }
+    if (state.load) {
+      lines.push(`- ${s.reportLoad}: ${state.load.grade}. ${state.load.verdict}`);
+      for (const [name, p] of [[s.loadIdle, state.load.idle], [s.loadDown, state.load.download], [s.loadUp, state.load.upload]])
+        lines.push(`    ${name}: ping ${ms(p.ping_ms)}${p.mbps == null ? "" : `, ${Math.round(p.mbps)} Mb/s`}`);
+    }
+  }
   const text = lines.join("\n");
   const area = el("textarea", "report");
   area.readOnly = true;
@@ -902,6 +920,7 @@ async function runNetTest() {
   btn.textContent = s.netRunning;
   try {
     const res = await invoke("network_test", { lang });
+    state.net = res;
     $("net-verdict").textContent = res.verdict;
     const rows = $("net-rows");
     rows.replaceChildren();
@@ -936,6 +955,7 @@ async function runLoadTest() {
   btn.textContent = s.loadRunning;
   try {
     const r = await invoke("network_loaded_test", { lang });
+    state.load = r;
     $("load-verdict").textContent = r.verdict;
     const g = $("load-grade");
     g.textContent = r.grade;
@@ -1045,6 +1065,11 @@ async function setLang(newLang) {
   lang = newLang;
   localStorage.setItem("lang", lang);
   applyStaticText();
+  // Connection results were written by the backend in the old language;
+  // hide them rather than show a mix (run the test again for new ones).
+  state.net = state.load = null;
+  $("net-result").hidden = true;
+  $("load-result").hidden = true;
   loadAll(); // texts about this PC come from the backend in the chosen language
 }
 
@@ -1093,6 +1118,9 @@ async function init() {
   $("crashes-scan").addEventListener("click", loadCrashes);
   $("undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));
   document.addEventListener("visibilitychange", pollLive);
+  // The widget can be closed from its own X; keep the button in step.
+  window.__TAURI__.event.listen("widget-changed", (e) => refreshWidgetBtn(e.payload));
+  window.addEventListener("focus", () => refreshWidgetBtn());
 
   showPage("home");
   loadAll();
