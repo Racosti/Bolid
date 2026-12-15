@@ -1,8 +1,14 @@
+mod autostart;
 mod checks;
+mod cleaner;
+mod disk;
 mod fixes;
 mod hw;
 mod i18n;
+mod leftovers;
 mod nettest;
+mod programs;
+mod shell;
 
 use checks::CheckResult;
 use fixes::Change;
@@ -84,6 +90,83 @@ async fn hw_stats() -> hw::HwStats {
     hw::stats()
 }
 
+/// What the cleaner would free right now, per group. Only reads.
+#[tauri::command]
+async fn clean_scan(lang: String) -> Vec<cleaner::Target> {
+    i18n::set_language(&lang);
+    cleaner::scan()
+}
+
+/// Clean the groups the user ticked after seeing their sizes.
+#[tauri::command]
+async fn clean_run(ids: Vec<String>, lang: String) -> cleaner::Report {
+    i18n::set_language(&lang);
+    cleaner::clean(&ids)
+}
+
+#[tauri::command]
+async fn startup_list(lang: String) -> Vec<autostart::Entry> {
+    i18n::set_language(&lang);
+    autostart::list()
+}
+
+/// Switch one startup entry on or off (recorded, undoable).
+#[tauri::command]
+async fn startup_set(id: String, enable: bool, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    autostart::set_enabled(&id, enable)
+}
+
+#[tauri::command]
+async fn programs_list() -> Vec<programs::Program> {
+    programs::list()
+}
+
+/// Start the program's own uninstaller.
+#[tauri::command]
+async fn program_uninstall(id: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    programs::uninstall(&id)
+}
+
+/// After an uninstall: folders and registry keys the program left behind.
+#[tauri::command]
+async fn leftovers_scan(id: String, lang: String) -> Result<Vec<leftovers::Item>, String> {
+    i18n::set_language(&lang);
+    leftovers::scan(&id)
+}
+
+/// Remove the leftovers the user ticked: folders to the Recycle Bin, keys with a backup.
+#[tauri::command]
+async fn leftovers_remove(id: String, items: Vec<String>, lang: String) -> Result<leftovers::Report, String> {
+    i18n::set_language(&lang);
+    leftovers::remove(&id, &items)
+}
+
+#[tauri::command]
+async fn drives() -> Vec<disk::Drive> {
+    disk::drives()
+}
+
+#[tauri::command]
+async fn disk_usage() -> disk::Usage {
+    disk::usage()
+}
+
+#[tauri::command]
+async fn reveal(path: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    disk::reveal(&path)
+}
+
+/// Open a Windows settings page or tool from a fixed list.
+#[tauri::command]
+async fn open_windows(page: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    let (file, args) = shell::page_target(&page).ok_or_else(|| i18n::t("Nieznana strona.", "Unknown page."))?;
+    shell::open(file, args)
+}
+
 const WIDGET: &str = "widget";
 
 fn widget_pos_file() -> std::path::PathBuf {
@@ -141,7 +224,19 @@ pub fn run() {
             boost_off,
             hw_stats,
             toggle_widget,
-            widget_open
+            widget_open,
+            clean_scan,
+            clean_run,
+            startup_list,
+            startup_set,
+            programs_list,
+            program_uninstall,
+            leftovers_scan,
+            leftovers_remove,
+            drives,
+            disk_usage,
+            reveal,
+            open_windows
         ])
         .on_window_event(|window, event| {
             // Closing the main window closes the widget too and quits.

@@ -4,87 +4,197 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RigCheck</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <header>
-      <div>
-        <h1>RigCheck</h1>
-        <p class="tagline" data-i18n="tagline"></p>
+    <!-- Our own title bar: drag it to move the window, double-click to maximize. -->
+    <header id="titlebar" data-tauri-drag-region>
+      <div class="brand" data-tauri-drag-region>
+        <span class="logo" aria-hidden="true"></span>
+        <span data-tauri-drag-region>RigCheck</span>
+        <span class="ver" data-tauri-drag-region>0.4</span>
       </div>
-      <div class="actions">
+      <div class="winctl">
+        <button id="win-min" class="wbtn" data-i18n-title="winMin"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
+        <button id="win-max" class="wbtn" data-i18n-title="winMax"><svg viewBox="0 0 10 10"><rect x="1.5" y="1.5" width="7" height="7" /><path class="r2" d="M3.5 1.5V.5h6v6h-1" /></svg></button>
+        <button id="win-close" class="wbtn close" data-i18n-title="winClose"><svg viewBox="0 0 10 10"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7" /></svg></button>
+      </div>
+    </header>
+    <nav id="sidebar">
+      <div class="qled" id="qled" data-i18n-title="ledLegend">
+        <div data-area="hardware"><span class="led"></span><span data-i18n="ledHardware"></span></div>
+        <div data-area="windows"><span class="led"></span><span data-i18n="ledWindows"></span></div>
+        <div data-area="programs"><span class="led"></span><span data-i18n="ledPrograms"></span></div>
+        <div data-area="network"><span class="led"></span><span data-i18n="ledNetwork"></span></div>
+      </div>
+      <button class="nav" data-page="home"><i class="dot" id="dot-home"></i><span data-i18n="navHome"></span><b class="count" id="nav-checks"></b></button>
+      <button class="nav" data-page="clean"><i class="dot" id="dot-clean"></i><span data-i18n="navClean"></span><b class="count" id="nav-clean"></b></button>
+      <button class="nav" data-page="startup"><i class="dot" id="dot-startup"></i><span data-i18n="navStartup"></span><b class="count muted" id="nav-startup"></b></button>
+      <button class="nav" data-page="programs"><i class="dot" id="dot-apps"></i><span data-i18n="navPrograms"></span></button>
+      <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
+      <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
+      <div class="side-foot">
         <div class="lang" role="group" aria-label="Language">
           <button class="lang-btn" data-lang="pl">PL</button>
           <button class="lang-btn" data-lang="en">EN</button>
         </div>
-        <button id="run" data-i18n="run"></button>
       </div>
-    </header>
-    <p class="notice" data-i18n-html="notice"></p>
-    <section class="tools">
-      <div class="tool" id="boost-tool">
-        <h2 data-i18n="boostTitle"></h2>
-        <p class="note" id="boost-status"></p>
-        <button id="boost-btn"></button>
-      </div>
-      <div class="tool">
-        <h2 data-i18n="netTitle"></h2>
-        <p class="note" data-i18n="netHint"></p>
-        <button id="net-btn" data-i18n="netRun"></button>
-      </div>
-      <div class="tool">
-        <h2 data-i18n="widgetTitle"></h2>
-        <p class="note" data-i18n="widgetHint"></p>
-        <button id="widget-btn"></button>
-      </div>
-    </section>
-    <section id="net-result" hidden>
-      <p id="net-verdict"></p>
-      <table>
-        <thead>
-          <tr>
-            <th data-i18n="netTarget"></th>
-            <th data-i18n="netAvg"></th>
-            <th data-i18n="netJitter"></th>
-            <th data-i18n="netLoss"></th>
-            <th data-i18n="netRange"></th>
-          </tr>
-        </thead>
-        <tbody id="net-rows"></tbody>
-      </table>
-    </section>
-    <section id="changes" hidden>
-      <div class="changes-head">
-        <h2 data-i18n="changesTitle"></h2>
-        <button id="undo-all" class="secondary" data-i18n="undoAll"></button>
-      </div>
-      <ul id="changes-list"></ul>
-    </section>
-    <section id="summary" aria-live="polite"></section>
-    <main id="results"></main>
-    <dialog id="confirm">
-      <h2 id="confirm-title"></h2>
-      <table>
-        <tr><th data-i18n="now"></th><td id="confirm-before"></td></tr>
-        <tr><th data-i18n="after"></th><td id="confirm-after"></td></tr>
-      </table>
-      <p id="confirm-note" class="note"></p>
-      <p class="note" data-i18n="undoHint"></p>
+    </nav>
+
+    <main>
+      <div id="toast" role="status" aria-live="polite" hidden></div>
+
+      <!-- Main page: the original RigCheck (checks, fixes, tools, changes) -->
+      <section class="page scrolling" id="page-home">
+        <header class="page-head">
+          <div><h1 class="headline" id="headline">…</h1><p class="sub" data-i18n="tagline"></p></div>
+          <button id="rescan" class="secondary" data-i18n="rescan"></button>
+        </header>
+        <p class="notice" data-i18n-html="notice"></p>
+        <div class="card post">
+          <div class="label" data-i18n="postLabel"></div>
+          <div class="trace" id="trace"></div>
+        </div>
+        <section class="tools">
+          <div class="card tool power" id="boost-card">
+            <button class="pbtn" id="boost-power" aria-labelledby="boost-title"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8" /><path d="M6.3 7.5a8 8 0 1 0 11.4 0" /></svg></button>
+            <div class="tool-body">
+              <h2 id="boost-title" data-i18n="boostTitle"></h2>
+              <p class="sub small" id="boost-status"></p>
+              <button id="boost-btn" class="small"></button>
+            </div>
+          </div>
+          <div class="card tool">
+            <h2 data-i18n="netTitle"></h2>
+            <p class="sub small" data-i18n="netHint"></p>
+            <button id="net-btn" class="small" data-i18n="netRun"></button>
+          </div>
+          <div class="card tool">
+            <h2 data-i18n="widgetTitle"></h2>
+            <p class="sub small" data-i18n="widgetHint"></p>
+            <p class="sub small live"><span>CPU <b id="v-cpu">—</b></span><span>RAM <b id="v-ram">—</b></span><span id="v-extra"></span></p>
+            <button id="widget-btn" class="small secondary"></button>
+          </div>
+        </section>
+        <div class="card" id="net-result" hidden>
+          <p id="net-verdict"></p>
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="netTarget"></th>
+                <th data-i18n="netAvg"></th>
+                <th data-i18n="netJitter"></th>
+                <th data-i18n="netLoss"></th>
+                <th data-i18n="netRange"></th>
+              </tr>
+            </thead>
+            <tbody id="net-rows"></tbody>
+          </table>
+        </div>
+        <div class="card" id="home-changes" hidden>
+          <div class="card-title"><h2 data-i18n="changesTitle"></h2><button id="home-undo-all" class="secondary small" data-i18n="undoAll"></button></div>
+          <ul class="rows" id="home-changes-list"></ul>
+        </div>
+        <div class="checks-head">
+          <h2 id="checks-summary"></h2>
+          <div class="seg" role="group">
+            <button class="seg-btn active" data-filter="all" data-i18n="filterAll"></button>
+            <button class="seg-btn" data-filter="warn" data-i18n="filterWarn"></button>
+          </div>
+        </div>
+        <div class="results" id="results"></div>
+      </section>
+
+      <!-- Cleaner -->
+      <section class="page" id="page-clean" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navClean"></h1><p class="sub" data-i18n="cleanSub"></p></div>
+          <div class="head-actions">
+            <button id="clean-scan" class="secondary" data-i18n="scanAgain"></button>
+            <button id="clean-go"></button>
+          </div>
+        </header>
+        <div id="clean-result" class="banner ok" hidden></div>
+        <ul class="rows scroll" id="clean-list"></ul>
+        <footer class="page-foot">
+          <span data-i18n="cleanMore"></span>
+          <button class="link" data-open="disk_cleanup" data-i18n="openCleanmgr"></button>
+          <button class="link" data-open="storage_sense" data-i18n="openStorageSense"></button>
+        </footer>
+      </section>
+
+      <!-- Startup -->
+      <section class="page" id="page-startup" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navStartup"></h1><p class="sub" id="startup-summary"></p></div>
+          <button class="secondary" data-open="task_manager" data-i18n="openTaskMgr"></button>
+        </header>
+        <p class="hint" data-i18n="startupHint"></p>
+        <ul class="rows scroll" id="startup-list"></ul>
+      </section>
+
+      <!-- Programs -->
+      <section class="page" id="page-programs" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navPrograms"></h1><p class="sub" id="programs-summary"></p></div>
+          <div class="head-actions">
+            <input id="programs-search" type="search" />
+            <select id="programs-sort">
+              <option value="size" data-i18n="sortSize"></option>
+              <option value="name" data-i18n="sortName"></option>
+              <option value="date" data-i18n="sortDate"></option>
+            </select>
+          </div>
+        </header>
+        <div class="banner leftover" id="leftover-bar" hidden></div>
+        <ul class="rows scroll" id="programs-list"></ul>
+        <footer class="page-foot">
+          <span data-i18n="programsFoot"></span>
+          <button class="link" data-open="apps" data-i18n="openApps"></button>
+        </footer>
+      </section>
+
+      <!-- Disk -->
+      <section class="page" id="page-disk" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navDisk"></h1><p class="sub" data-i18n="diskSub"></p></div>
+          <button id="disk-scan" data-i18n="diskScan"></button>
+        </header>
+        <div class="drives" id="drives"></div>
+        <div class="grid2 grow" id="disk-usage" hidden>
+          <div class="card scroll-card">
+            <h2 data-i18n="diskFolders"></h2>
+            <ul class="rows plain" id="disk-folders"></ul>
+          </div>
+          <div class="card scroll-card">
+            <h2 data-i18n="diskFiles"></h2>
+            <ul class="rows plain" id="disk-files"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- History -->
+      <section class="page" id="page-history" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="changesTitle"></h1><p class="sub" data-i18n="changesSub"></p></div>
+          <button id="undo-all" class="secondary" data-i18n="undoAll"></button>
+        </header>
+        <ul class="rows scroll" id="changes-list"></ul>
+      </section>
+    </main>
+
+    <dialog id="ask">
+      <h2 id="ask-title"></h2>
+      <div id="ask-body"></div>
+      <p id="ask-note" class="sub"></p>
       <div class="dialog-actions">
-        <button id="confirm-cancel" class="secondary" data-i18n="cancel"></button>
-        <button id="confirm-ok" data-i18n="apply"></button>
+        <button id="ask-cancel" class="secondary" data-i18n="cancel"></button>
+        <button id="ask-ok"></button>
       </div>
     </dialog>
-    <dialog id="boost-dialog">
-      <h2 data-i18n="boostTitle"></h2>
-      <p class="note" data-i18n="boostIntro"></p>
-      <ul id="boost-steps"></ul>
-      <p class="note" data-i18n="boostUndo"></p>
-      <div class="dialog-actions">
-        <button id="boost-cancel" class="secondary" data-i18n="cancel"></button>
-        <button id="boost-ok" data-i18n="boostApply"></button>
-      </div>
-    </dialog>
+
+    <script src="i18n.js"></script>
     <script src="main.js"></script>
   </body>
 </html>

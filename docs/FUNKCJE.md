@@ -23,7 +23,7 @@ Legenda: ✅ jest w aplikacji · 🔜 planowane
 | Nagrywanie w tle (Xbox Game Bar) | ✅ sprawdza i wyłącza | Trochę mocy GPU i dysku | Niskie |
 | Optymalizacje gier w oknie | ✅ sprawdza i włącza | Niższe opóźnienia w oknie bez ramki, Auto HDR, VRR | Niskie |
 | Przyspieszenie myszy | ✅ pokazuje i wyłącza | Nie zmienia FPS, ale celowanie jest powtarzalne | Brak |
-| Programy startujące z Windows | ✅ pokazuje, 🔜 wyłącza za zgodą | Mniej rzeczy w tle przez cały czas | Niskie |
+| Programy startujące z Windows | ✅ pokazuje i wyłącza za zgodą (zakładka Autostart, z cofaniem) | Mniej rzeczy w tle przez cały czas | Niskie |
 
 ## 1a. Funkcje w stylu ExitLag (wersja 0.3)
 
@@ -47,6 +47,22 @@ Czego z ExitLag RigCheck **nie** robi i dlaczego:
 | Wyłączanie algorytmu Nagle'a, NetworkThrottlingIndex, „TCP Optimizer” | Gry i tak wysyłają pakiety bez opóźnienia; zysk w testach jest w granicach błędu, a zmiany wymagają administratora. |
 | Zmiana rozdzielczości zegara systemowego | Na Windows 11 działa inaczej niż kiedyś, efekt niepewny. |
 
+## 1b. Porządki w stylu CCleanera (wersja 0.4)
+
+Na podstawie modułów CCleanera (Health Check, Custom Clean, Uninstall, Startup, Disk Analyzer) i BleachBit, w wersjach, które są bezpieczne i realnie pomagają:
+
+| Funkcja | Status | Ile daje | Ryzyko |
+|---|---|---|---|
+| Czyszczenie plików tymczasowych, raportów błędów, pamięci podręcznej Windows | ✅ z podglądem rozmiaru | Zwykle od kilkuset MB do kilku GB miejsca | Niskie; tylko pliki starsze niż 24 h w folderach Temp, pliki w użyciu pomijane |
+| Pamięć podręczna przeglądarek, Discorda, przeglądarki Steam | ✅ | Często 1–5 GB | Niskie; hasła, historia i ciasteczka zostają |
+| Pamięć shaderów GPU | ✅ domyślnie odznaczone | Pomaga tylko przy zacięciach po zmianie sterownika | Pierwsze uruchomienie gier wolniejsze |
+| Opróżnianie Kosza | ✅ domyślnie odznaczone | Zależy od Kosza | Nie da się odzyskać plików |
+| Menedżer autostartu | ✅ jak w Menedżerze zadań, z cofaniem | Szybszy start, mniej programów w tle | Niskie |
+| Lista programów i deinstalator | ✅ uruchamia deinstalator programu | Miejsce na dysku | Decyzja użytkownika |
+| Analiza dysku (największe foldery i pliki) | ✅ tylko pokazuje | Widać, co zajmuje miejsce | Brak |
+
+Czego z CCleanera RigCheck nie robi: **czyszczenia rejestru** (Microsoft go nie wspiera, brak zysku wydajności, ryzyko uszkodzeń), **„aktualizatora sterowników”** (sterowniki tylko od producenta), **bezpiecznego wymazywania dysków** i **usuwania punktów przywracania**.
+
 ## 2. Pomysły na kolejne wersje
 
 Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Central i Microsoft):
@@ -56,6 +72,7 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 - **Porównanie sterownika GPU z najnowszym** od NVIDIA/AMD/Intel.
 - **Temperatury i throttling** w trakcie gry (wymaga zewnętrznej biblioteki, bez sterownika jądra).
 - **Czy gra używa właściwej karty** na laptopach z dwiema kartami.
+- **Wyszukiwarka duplikatów plików** i **zadania harmonogramu przy starcie** w zakładce Autostart.
 - **Raport do udostępnienia**: zrzut wyników do wklejenia na forum lub Discord, gdy ktoś prosi o pomoc.
 
 ## 3. Tylko diagnoza (pokazujemy, nie zmieniamy)
