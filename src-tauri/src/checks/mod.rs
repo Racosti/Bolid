@@ -9,13 +9,16 @@ use serde::Serialize;
 pub(crate) use crate::i18n::t;
 
 pub(crate) mod background;
+mod disk_health;
 mod display;
 mod game_dvr;
+mod games_drive;
 pub(crate) mod game_priority;
 mod game_mode;
 mod gpu_scheduling;
 mod memory;
 mod memory_integrity;
+pub(crate) mod monitor_gpu;
 mod mouse;
 mod network;
 pub(crate) mod power_plan;
@@ -111,6 +114,8 @@ pub fn run_all() -> Vec<CheckResult> {
         memory::check(),
         ram_usage::check(),
         storage::check(),
+        disk_health::check(),
+        games_drive::check(),
         power_source::check(),
         power_plan::check(),
         game_mode::check(),
@@ -118,6 +123,7 @@ pub fn run_all() -> Vec<CheckResult> {
         gpu_scheduling::check(),
         windowed_games::check(),
         display::check(),
+        monitor_gpu::check(),
         network::check(),
         mouse::check(),
         memory_integrity::check(),

@@ -14,6 +14,9 @@ const state = {
   uninstalled: [], // { id, name } started from RigCheck in this session
   drives: [],
   boost: { active: false, steps: [] },
+  games: null, // { games, gpus, can_choose_gpu }
+  crashes: null,
+  perf: [], // saved measurements, oldest first
 };
 const $ = (id) => document.getElementById(id);
 
@@ -102,6 +105,8 @@ function showPage(name) {
   for (const n of document.querySelectorAll(".nav")) n.classList.toggle("active", n.dataset.page === name);
   if (name === "programs" && state.programs === null) loadPrograms();
   if (name === "disk") loadDrives();
+  if (name === "games" && state.games === null) loadGames();
+  if (name === "crashes" && state.crashes === null) loadCrashes();
   if (name === "home") pollLive();
 }
 
@@ -648,12 +653,252 @@ async function diskScan() {
   }
 }
 
+/* ---------- Games ---------- */
+
+async function loadGames() {
+  const s = S();
+  $("games-summary").textContent = s.scanning;
+  try {
+    state.games = await invoke("games_list", { lang });
+  } catch (e) {
+    state.games = { games: [], gpus: [], can_choose_gpu: false };
+    fail(e);
+  }
+  renderGames();
+  loadPerfHistory();
+}
+
+function renderGames() {
+  const s = S();
+  const g = state.games || { games: [], gpus: [], can_choose_gpu: false };
+  const hdd = g.games.filter((x) => x.drive === "HDD").length;
+  $("games-summary").textContent = s.gamesSummary(g.games.length, hdd);
+  $("nav-games").textContent = hdd || "";
+  setDot("games", hdd ? "warn" : g.games.length ? "ok" : "");
+  const list = $("games-list");
+  list.replaceChildren();
+  for (const x of g.games) {
+    const li = el("li");
+    const main = el("div", "main");
+    main.append(el("div", "title", x.name), el("div", "line", `${x.launcher} · ${x.path}`));
+    main.title = x.path;
+    li.append(main);
+    if (x.drive) li.append(el("span", x.drive === "HDD" ? "tag warn" : "tag", x.drive === "HDD" ? s.hddTag : x.drive));
+    li.append(el("span", "num", x.size ? fmtBytes(x.size) : "—"));
+    if (!g.can_choose_gpu) {
+      // One graphics card: there is nothing to choose.
+    } else if (x.changed) {
+      const btn = el("button", "secondary small", s.gpuRestore);
+      btn.addEventListener("click", () => undo(() => invoke("revert_fix", { id: `gpu_pref:${x.id}`, lang })));
+      li.append(btn);
+    } else if (x.gpu_pref === 2) {
+      li.append(el("span", "tag ok", s.gpuIsHigh));
+    } else {
+      const btn = el("button", "small", s.gpuHigh);
+      btn.addEventListener("click", () => setGameGpu(x));
+      li.append(btn);
+    }
+    list.append(li);
+  }
+  if (!g.games.length) list.append(el("li", "empty", s.gamesEmpty));
+}
+
+async function setGameGpu(x) {
+  const s = S();
+  let p;
+  try {
+    p = await invoke("game_gpu_preview", { id: x.id, lang });
+  } catch (e) {
+    fail(e);
+    return;
+  }
+  const ok = await ask({ title: s.gpuAskTitle(x.name), body: beforeAfter(p.before, p.after), note: `${s.gpuAskNote(p.exe)} ${s.undoHint}` });
+  if (!ok) return;
+  try {
+    await invoke("game_gpu_set", { id: x.id, lang });
+    toast(s.done);
+  } catch (e) {
+    fail(e);
+  }
+  await Promise.all([loadGames(), loadChanges()]);
+}
+
+/* ---------- Smoothness measurement ---------- */
+
+async function loadPerfHistory() {
+  try {
+    state.perf = await invoke("perf_history");
+  } catch {
+    state.perf = [];
+  }
+  renderPerf();
+}
+
+const fmt0 = (v) => (v == null ? "—" : Math.round(v).toLocaleString(lang));
+
+function readout(label, value, warn) {
+  const d = el("div", `readout${warn ? " warn" : ""}`);
+  d.append(el("b", null, value), el("span", null, label));
+  return d;
+}
+
+function renderPerf() {
+  const s = S();
+  const m = state.perf[state.perf.length - 1];
+  $("perf-body").hidden = !m;
+  if (!m) return;
+  const f = m.fps;
+  const th = m.throttle;
+  const box = $("perf-readouts");
+  box.replaceChildren(
+    readout(s.perfAvg, f ? fmt0(f.avg_fps) : "—"),
+    readout(s.perfLow, f ? fmt0(f.low1_fps) : "—", f && f.low1_fps < f.avg_fps * 0.5),
+    readout(s.perfMax, f ? `${fmt0(f.max_frame_ms)} ms` : "—", f && f.max_frame_ms >= 100),
+    readout(s.perfStutter, f ? fmt0(f.stutters) : "—", f && f.stutters > 10),
+    readout(s.perfCpu, th.cpu_min_limit == null ? "—" : `${fmt0(th.cpu_limited_pct)}%`, th.cpu_limited_pct >= 20),
+    readout(s.perfGpu, th.gpu_thermal_pct == null ? "—" : `${fmt0(th.gpu_thermal_pct)}%`, th.gpu_thermal_pct >= 10),
+  );
+  const when = new Date(m.at * 1000).toLocaleString(lang);
+  const notes = $("perf-notes");
+  notes.replaceChildren(el("li", "perf-meta", s.perfLast(m.game, when, m.boost)), ...m.notes.map((n) => el("li", null, n)));
+  // Honest before/after: the latest result for the same game with optimization the other way.
+  const other = [...state.perf].reverse().find((x) => x.game === m.game && x.boost !== m.boost && x.fps);
+  let text = "";
+  if (f && other) {
+    const on = m.boost ? m : other;
+    const off = m.boost ? other : m;
+    const v = (x) => ({ avg: fmt0(x.fps.avg_fps), low: fmt0(x.fps.low1_fps) });
+    const diff = (100 * (on.fps.low1_fps - off.fps.low1_fps)) / off.fps.low1_fps;
+    text = `${s.perfCompare(v(on), v(off))} ${Math.abs(diff) < 5 ? s.perfSame : diff > 0 ? s.perfBetter(Math.round(diff)) : s.perfWorse(Math.round(-diff))}`;
+  } else if (f) {
+    text = s.perfNeedOther(m.boost);
+  }
+  $("perf-compare").textContent = text;
+}
+
+async function measurePerf() {
+  const s = S();
+  if (!(await ask({ title: s.perfAskTitle, body: el("p", null, s.perfAskBody), note: s.perfAskNote, ok: s.perfAskOk }))) return;
+  const btn = $("perf-btn");
+  btn.disabled = true;
+  let left = 30;
+  btn.textContent = s.perfRunning(left);
+  const timer = setInterval(() => {
+    left = Math.max(0, left - 1);
+    btn.textContent = S().perfRunning(left);
+  }, 1000);
+  try {
+    const m = await invoke("perf_measure", { lang });
+    state.perf = [...state.perf, m];
+    renderPerf();
+  } catch (e) {
+    fail(e);
+  } finally {
+    clearInterval(timer);
+    btn.disabled = false;
+    btn.textContent = S().perfRun;
+  }
+}
+
+/* ---------- Crashes ---------- */
+
+async function loadCrashes() {
+  const s = S();
+  const btn = $("crashes-scan");
+  btn.disabled = true;
+  btn.textContent = s.scanning;
+  try {
+    state.crashes = await invoke("crashes_scan", { lang });
+  } catch (e) {
+    state.crashes = { days: 30, events: [], hints: [] };
+    fail(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = S().crashesScan;
+  }
+  renderCrashes();
+}
+
+function renderCrashes() {
+  const s = S();
+  const r = state.crashes || { events: [], hints: [] };
+  const serious = r.events.filter((e) => e.kind !== "game_crash").length;
+  $("nav-crashes").textContent = r.events.length || "";
+  setDot("crashes", serious ? "warn" : r.events.length ? "info" : "ok");
+  $("crash-hints").hidden = r.hints.length === 0;
+  $("crash-hint-list").replaceChildren(...r.hints.map((h) => el("li", null, h)));
+  const list = $("crash-list");
+  list.replaceChildren();
+  for (const e of r.events) {
+    const li = el("li");
+    const main = el("div", "main");
+    main.append(el("div", "title", e.title), el("div", "line wrap", e.detail));
+    li.append(
+      el("span", `led ${e.kind === "game_crash" ? "" : "warn"}`),
+      main,
+      el("span", "tag", s.crashKind[e.kind] || e.kind),
+      el("span", "tag", new Date(e.time * 1000).toLocaleString(lang)),
+    );
+    list.append(li);
+  }
+  if (!r.events.length) list.append(el("li", "empty", s.crashesEmpty));
+}
+
+/* ---------- Forum report ---------- */
+
+async function showReport() {
+  const s = S();
+  let sp = {};
+  try {
+    sp = await invoke("specs");
+  } catch {
+    // Specs are optional; the check results still make a useful report.
+  }
+  const lines = [`${s.reportHead} ${new Date().toLocaleDateString(lang)}`, "", `[${s.reportSpecs}]`];
+  if (sp.os) lines.push(`Windows: ${sp.os}`);
+  if (sp.cpu) lines.push(`CPU: ${sp.cpu} (${sp.cores} threads)`);
+  if (sp.ram_gb) lines.push(`RAM: ${sp.ram_gb} GB`);
+  for (const g of sp.gpus || []) lines.push(`GPU: ${g}`);
+  if (sp.board) lines.push(`${lang === "pl" ? "Płyta" : "Board"}: ${sp.board}`);
+  const group = (status, title) => {
+    const rs = state.checks.filter((r) => r.status === status);
+    lines.push("", `[${title}]`);
+    if (!rs.length) lines.push(`- ${s.reportNone}`);
+    for (const r of rs) {
+      lines.push(`- ${r.title}: ${r.found}`);
+      for (const i of r.items) lines.push(`    ${i}`);
+    }
+  };
+  group("warn", s.reportIssues);
+  group("info", s.reportInfo);
+  const ok = state.checks.filter((r) => r.status === "ok");
+  lines.push("", `[${s.reportOk}]`, ok.map((r) => r.title).join(", ") || `- ${s.reportNone}`);
+  const text = lines.join("\n");
+  const area = el("textarea", "report");
+  area.readOnly = true;
+  area.value = text;
+  const asked = ask({ title: s.reportTitle, body: area, note: s.reportNote, ok: s.reportCopy });
+  area.scrollTop = 0; // the dialog focuses the text box; start reading at the top
+  if (!(await asked)) return;
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Fallback for webviews without clipboard access.
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  toast(s.reportCopied);
+}
+
 /* ---------- Network ---------- */
 
 async function runNetTest() {
   const s = S();
   const btn = $("net-btn");
   btn.disabled = true;
+  $("load-btn").disabled = true;
   btn.textContent = s.netRunning;
   try {
     const res = await invoke("network_test", { lang });
@@ -677,7 +922,47 @@ async function runNetTest() {
     fail(e);
   } finally {
     btn.disabled = false;
+    $("load-btn").disabled = false;
     btn.textContent = s.netRun;
+  }
+}
+
+async function runLoadTest() {
+  const s = S();
+  if (!(await ask({ title: s.loadAskTitle, body: el("p", null, s.loadAskBody), note: s.loadAskNote, ok: s.loadAskOk }))) return;
+  const btn = $("load-btn");
+  btn.disabled = true;
+  $("net-btn").disabled = true;
+  btn.textContent = s.loadRunning;
+  try {
+    const r = await invoke("network_loaded_test", { lang });
+    $("load-verdict").textContent = r.verdict;
+    const g = $("load-grade");
+    g.textContent = r.grade;
+    g.className = `grade ${/^A/.test(r.grade) ? "ok" : /^[BC]/.test(r.grade) ? "warn" : "bad"}`;
+    const ms = (v) => (v == null ? "—" : `${Math.round(v)} ms`);
+    const rows = [
+      [S().loadIdle, r.idle],
+      [S().loadDown, r.download],
+      [S().loadUp, r.upload],
+    ].map(([name, p]) => {
+      const tr = el("tr");
+      tr.append(
+        el("td", null, name),
+        el("td", null, ms(p.ping_ms)),
+        el("td", p.loss_pct >= 2 ? "bad" : null, `${Math.round(p.loss_pct)}%`),
+        el("td", null, p.mbps == null ? "—" : `${p.mbps.toLocaleString(lang, { maximumFractionDigits: 0 })} Mb/s`),
+      );
+      return tr;
+    });
+    $("load-rows").replaceChildren(...rows);
+    $("load-result").hidden = false;
+  } catch (e) {
+    fail(e);
+  } finally {
+    btn.disabled = false;
+    $("net-btn").disabled = false;
+    btn.textContent = S().loadRun;
   }
 }
 
@@ -722,7 +1007,7 @@ async function undo(fn) {
   } catch (e) {
     fail(e);
   }
-  await Promise.all([loadChanges(), loadChecks(), refreshBoost(), loadStartup()]);
+  await Promise.all([loadChanges(), loadChecks(), refreshBoost(), loadStartup(), state.games !== null ? loadGames() : null]);
 }
 
 /* ---------- Window (our own title bar) ---------- */
@@ -752,6 +1037,8 @@ function loadAll() {
   refreshBoost();
   refreshWidgetBtn();
   if (state.programs !== null) loadPrograms();
+  if (state.games !== null) loadGames();
+  if (state.crashes !== null) loadCrashes();
 }
 
 async function setLang(newLang) {
@@ -799,6 +1086,11 @@ async function init() {
   $("programs-sort").addEventListener("change", renderPrograms);
   $("disk-scan").addEventListener("click", diskScan);
   $("net-btn").addEventListener("click", runNetTest);
+  $("load-btn").addEventListener("click", runLoadTest);
+  $("report-btn").addEventListener("click", showReport);
+  $("games-scan").addEventListener("click", loadGames);
+  $("perf-btn").addEventListener("click", measurePerf);
+  $("crashes-scan").addEventListener("click", loadCrashes);
   $("undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));
   document.addEventListener("visibilitychange", pollLive);
 
