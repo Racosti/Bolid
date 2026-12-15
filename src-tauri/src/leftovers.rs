@@ -23,6 +23,8 @@ pub struct Item {
     pub path: String,
     pub size: u64,
     pub can_remove: bool,
+    /// Ticked when the list opens.
+    pub default_on: bool,
     pub note: String,
 }
 
@@ -115,6 +117,23 @@ pub fn safe_dir(dir: &Path, bases: &[PathBuf], protected: &[PathBuf], others: &[
     dir.components().count() >= 4
 }
 
+/// The install folder from the registry is only offered if its own name is
+/// specific: never a folder called e.g. "Microsoft", "Programs" or "Games".
+pub fn install_dir_ok(dir: &Path) -> bool {
+    dir.file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .is_some_and(|n| n.chars().count() >= 4 && !GENERIC.contains(&n.to_lowercase().as_str()))
+}
+
+/// Folders in AppData can hold game saves and settings.
+fn in_appdata(dir: &Path) -> bool {
+    ["APPDATA", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|n| env_dir(n))
+        .chain(env_dir("USERPROFILE").map(|h| h.join(r"AppData\LocalLow")))
+        .any(|b| inside(dir, &b))
+}
+
 fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name).map(PathBuf::from).filter(|p| !p.as_os_str().is_empty())
 }
@@ -154,7 +173,7 @@ fn dir_items(snap: &crate::programs::Snapshot) -> Vec<Item> {
     let publisher = clean_name(&snap.publisher);
     let mut dirs: Vec<PathBuf> = vec![];
     let loc = snap.install_location.trim().trim_matches('"');
-    if !loc.is_empty() {
+    if !loc.is_empty() && install_dir_ok(Path::new(loc)) {
         dirs.push(PathBuf::from(loc));
     }
     for b in &bases {
@@ -178,13 +197,22 @@ fn dir_items(snap: &crate::programs::Snapshot) -> Vec<Item> {
             continue;
         }
         let (size, _) = crate::cleaner::measure(std::slice::from_ref(&d), std::time::Duration::ZERO);
+        let appdata = in_appdata(&d);
         out.push(Item {
             id: format!("dir|{path}"),
             kind: "dir".into(),
             path,
             size,
             can_remove: true,
-            note: t("Folder trafi do Kosza.", "The folder goes to the Recycle Bin."),
+            default_on: !appdata,
+            note: if appdata {
+                t(
+                    "Domyślnie odznaczone: w tym folderze mogą być zapisy gry i ustawienia. Zajrzyj do niego, zanim go usuniesz. Folder trafi do Kosza.",
+                    "Unticked by default: this folder may hold game saves and settings. Look inside before removing it. The folder goes to the Recycle Bin.",
+                )
+            } else {
+                t("Folder trafi do Kosza.", "The folder goes to the Recycle Bin.")
+            },
         });
     }
     out
@@ -220,6 +248,7 @@ mod win {
                         path: full,
                         size: 0,
                         can_remove: true,
+                        default_on: true,
                         note: t(
                             "Najpierw zapiszę kopię zapasową; cofniesz to w Historii zmian.",
                             "A backup is saved first; undo it in Change history.",
@@ -237,6 +266,7 @@ mod win {
                         path: full,
                         size: 0,
                         can_remove: false,
+                        default_on: false,
                         note: t(
                             "Wspólne dla wszystkich użytkowników: usunięcie wymaga uprawnień administratora, więc RigCheck tylko to pokazuje.",
                             "Shared by all users: removing it needs admin rights, so RigCheck only shows it.",
@@ -251,8 +281,8 @@ mod win {
     /// Send a folder to the Recycle Bin.
     pub fn recycle(path: &str) -> bool {
         use windows_sys::Win32::UI::Shell::{
-            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE,
-            SHFILEOPSTRUCTW,
+            SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FOF_WANTNUKEWARNING,
+            FO_DELETE, SHFILEOPSTRUCTW,
         };
         // pFrom is a list ending with two NULs.
         let from: Vec<u16> = path.encode_utf16().chain([0, 0]).collect();
@@ -261,7 +291,9 @@ mod win {
             wFunc: FO_DELETE,
             pFrom: from.as_ptr(),
             pTo: std::ptr::null(),
-            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT) as u16,
+            // FOF_WANTNUKEWARNING: if the folder can't go to the Recycle Bin (too big,
+            // or the drive has none), Windows asks first instead of deleting it for good.
+            fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT | FOF_WANTNUKEWARNING) as u16,
             fAnyOperationsAborted: 0,
             hNameMappings: std::ptr::null_mut(),
             lpszProgressTitle: std::ptr::null(),
@@ -399,6 +431,15 @@ mod tests {
         assert!(c.is_empty());
         let c = candidates("Discord", r"C:\Users\a\AppData\Local\Discord");
         assert_eq!(c, vec!["Discord".to_string()]);
+    }
+
+    #[cfg(windows)] // Windows paths
+    #[test]
+    fn install_folder_needs_a_specific_name() {
+        assert!(!install_dir_ok(Path::new(r"C:\Users\a\AppData\Local\Microsoft")));
+        assert!(!install_dir_ok(Path::new(r"D:\Games")));
+        assert!(!install_dir_ok(Path::new(r"C:\Users\a\AppData\Local\Programs")));
+        assert!(install_dir_ok(Path::new(r"C:\Program Files\Discord")));
     }
 
     #[cfg(windows)] // Windows paths

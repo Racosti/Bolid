@@ -84,18 +84,18 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
             Undo::Mouse { values } => set_mouse(*values)?,
             Undo::Priority { pid, exe, previous } => {
                 // Only if the same game is still running; a closed game needs nothing.
-                if process_name(*pid).is_some_and(|n| n.eq_ignore_ascii_case(exe)) {
+                if is_running(*pid, exe) {
                     priority::set(*pid, *previous);
                 }
             }
             Undo::RegImport { file } => reg_import(file)?,
-            Undo::Relaunch { exe } => {
+            Undo::Relaunch { exe, args } => {
                 let name = std::path::Path::new(exe)
                     .file_name()
                     .map(|n| n.to_string_lossy().to_lowercase())
                     .unwrap_or_default();
                 if !running_names().contains(&name) {
-                    std::process::Command::new(exe).spawn().map_err(|e| {
+                    std::process::Command::new(exe).args(args).spawn().map_err(|e| {
                         t(
                             format!("Nie udało się uruchomić {exe}: {e}"),
                             format!("Could not start {exe}: {e}"),
@@ -197,6 +197,11 @@ fn set_mouse(mut v: [i32; 3]) -> Result<(), String> {
     Ok(())
 }
 
+/// Is the process with this id still the same program?
+pub fn is_running(pid: u32, exe: &str) -> bool {
+    process_name(pid).is_some_and(|n| n.eq_ignore_ascii_case(exe))
+}
+
 fn process_name(pid: u32) -> Option<String> {
     use sysinfo::{Pid, ProcessesToUpdate, System};
     let mut sys = System::new().ok()?;
@@ -222,21 +227,39 @@ fn running_names() -> Vec<String> {
 /// plus the names that closed and the names still running.
 pub fn close_apps(names: &[String]) -> (Vec<Undo>, Vec<String>, Vec<String>) {
     use std::os::windows::process::CommandExt;
-    use sysinfo::{ProcessesToUpdate, System};
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let Ok(mut sys) = System::new() else {
         return (vec![], vec![], names.to_vec());
     };
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    let exe_of = |name: &str| {
-        sys.processes()
-            .values()
-            .find(|p| p.name().to_string_lossy().eq_ignore_ascii_case(name))
-            .and_then(|p| p.exe().map(|e| e.to_string_lossy().to_string()))
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .with_exe(UpdateKind::OnlyIfNotSet)
+            .with_cmd(UpdateKind::OnlyIfNotSet),
+    );
+    // The main process of a program is the one whose parent is not the same
+    // program (browsers and Electron apps run many helper copies of themselves).
+    // Its exe and arguments are kept so it can be started the same way again.
+    let launch_of = |name: &str| {
+        let same = |p: &sysinfo::Process| p.name().to_string_lossy().eq_ignore_ascii_case(name);
+        let procs: Vec<&sysinfo::Process> = sys.processes().values().filter(|p| same(p)).collect();
+        let main = procs
+            .iter()
+            .find(|p| p.parent().and_then(|pp| sys.process(pp)).is_none_or(|pp| !same(pp)))
+            .or_else(|| procs.first())?;
+        let exe = main.exe()?.to_string_lossy().to_string();
+        let args = main
+            .cmd()
+            .iter()
+            .skip(1)
+            .map(|a| a.to_string_lossy().to_string())
+            .collect::<Vec<_>>();
+        Some((exe, args))
     };
-    let exes: Vec<(String, Option<String>)> =
-        names.iter().map(|n| (n.clone(), exe_of(n))).collect();
+    let exes: Vec<_> = names.iter().map(|n| (n.clone(), launch_of(n))).collect();
 
     for name in names {
         let _ = std::process::Command::new("taskkill")
@@ -254,8 +277,8 @@ pub fn close_apps(names: &[String]) -> (Vec<Undo>, Vec<String>, Vec<String>) {
         if running.contains(&name) {
             still.push(name);
         } else {
-            if let Some(exe) = exe {
-                undo.push(Undo::Relaunch { exe });
+            if let Some((exe, args)) = exe {
+                undo.push(Undo::Relaunch { exe, args });
             }
             closed.push(name);
         }
