@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>RigCheck</title>
+    <link rel="stylesheet" href="fonts/fonts.css" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -12,15 +13,22 @@
         <span class="logo" aria-hidden="true"></span>
         <span>RigCheck</span>
       </div>
-      <button class="nav" data-page="home"><i class="ico ico-home"></i><span data-i18n="navHome"></span></button>
-      <button class="nav" data-page="checks"><i class="ico ico-check"></i><span data-i18n="navChecks"></span><b class="count" id="nav-checks"></b></button>
-      <button class="nav" data-page="clean"><i class="ico ico-clean"></i><span data-i18n="navClean"></span><b class="count" id="nav-clean"></b></button>
-      <button class="nav" data-page="startup"><i class="ico ico-startup"></i><span data-i18n="navStartup"></span><b class="count muted" id="nav-startup"></b></button>
-      <button class="nav" data-page="programs"><i class="ico ico-apps"></i><span data-i18n="navPrograms"></span></button>
-      <button class="nav" data-page="disk"><i class="ico ico-disk"></i><span data-i18n="navDisk"></span></button>
-      <button class="nav" data-page="network"><i class="ico ico-net"></i><span data-i18n="navNetwork"></span></button>
-      <button class="nav" data-page="history"><i class="ico ico-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
+      <div class="qled" id="qled" title="">
+        <div data-area="hardware"><span class="led"></span><span data-i18n="ledHardware"></span></div>
+        <div data-area="windows"><span class="led"></span><span data-i18n="ledWindows"></span></div>
+        <div data-area="programs"><span class="led"></span><span data-i18n="ledPrograms"></span></div>
+        <div data-area="network"><span class="led"></span><span data-i18n="ledNetwork"></span></div>
+      </div>
+      <button class="nav" data-page="home"><i class="dot" id="dot-home"></i><span data-i18n="navHome"></span></button>
+      <button class="nav" data-page="checks"><i class="dot" id="dot-check"></i><span data-i18n="navChecks"></span><b class="count" id="nav-checks"></b></button>
+      <button class="nav" data-page="clean"><i class="dot" id="dot-clean"></i><span data-i18n="navClean"></span><b class="count" id="nav-clean"></b></button>
+      <button class="nav" data-page="startup"><i class="dot" id="dot-startup"></i><span data-i18n="navStartup"></span><b class="count muted" id="nav-startup"></b></button>
+      <button class="nav" data-page="programs"><i class="dot" id="dot-apps"></i><span data-i18n="navPrograms"></span></button>
+      <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
+      <button class="nav" data-page="network"><i class="dot" id="dot-net"></i><span data-i18n="navNetwork"></span></button>
+      <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
       <div class="side-foot">
+        <p class="trust" data-i18n="ledLegend"></p>
         <p class="trust" data-i18n="trust"></p>
         <div class="lang" role="group" aria-label="Language">
           <button class="lang-btn" data-lang="pl">PL</button>
@@ -35,34 +43,32 @@
       <!-- Dashboard -->
       <section class="page" id="page-home">
         <header class="page-head">
-          <div><h1 data-i18n="homeTitle"></h1><p class="sub" data-i18n="tagline"></p></div>
+          <div><h1 class="headline" id="headline">…</h1><p class="sub" id="home-sub"></p></div>
           <button id="rescan" class="secondary" data-i18n="rescan"></button>
         </header>
-        <div class="tiles">
-          <button class="tile" data-go="checks"><span class="tile-label" data-i18n="tileChecks"></span><span class="tile-value" id="t-checks">…</span><span class="tile-sub" id="t-checks-sub"></span></button>
-          <button class="tile" data-go="clean"><span class="tile-label" data-i18n="tileClean"></span><span class="tile-value" id="t-clean">…</span><span class="tile-sub" id="t-clean-sub"></span></button>
-          <button class="tile" data-go="startup"><span class="tile-label" data-i18n="tileStartup"></span><span class="tile-value" id="t-startup">…</span><span class="tile-sub" id="t-startup-sub"></span></button>
-          <button class="tile" data-go="disk"><span class="tile-label" data-i18n="tileDisk"></span><span class="tile-value" id="t-disk">…</span><span class="bar"><span id="t-disk-bar"></span></span></button>
+        <div class="card post">
+          <div class="label" data-i18n="postLabel"></div>
+          <div class="trace" id="trace"></div>
         </div>
-        <div class="grid2">
-          <div class="card" id="boost-card">
-            <div class="card-title"><h2 data-i18n="boostTitle"></h2><span class="pill" id="boost-pill"></span></div>
-            <p class="sub" id="boost-status"></p>
-            <button id="boost-btn"></button>
+        <div class="low">
+          <div class="card">
+            <div class="card-title"><h2 data-i18n="topIssues"></h2><button class="link" data-go="checks" data-i18n="seeAll"></button></div>
+            <ul class="rows" id="top-issues"></ul>
           </div>
           <div class="card">
-            <div class="card-title"><h2 data-i18n="liveTitle"></h2><button id="widget-btn" class="secondary small"></button></div>
-            <div class="meters">
-              <div class="meter"><span>CPU</span><span class="bar"><span id="m-cpu"></span></span><b id="v-cpu">—</b></div>
-              <div class="meter"><span>GPU</span><span class="bar"><span id="m-gpu"></span></span><b id="v-gpu">—</b></div>
-              <div class="meter"><span>RAM</span><span class="bar"><span id="m-ram"></span></span><b id="v-ram">—</b></div>
+            <div class="card-title"><h2 data-i18n="stateTitle"></h2><button id="widget-btn" class="secondary small"></button></div>
+            <div class="read">
+              <button data-go="clean"><span class="v" id="t-clean">…</span><span class="k" data-i18n="tileClean"></span></button>
+              <button data-go="disk"><span class="v" id="t-disk">…</span><span class="k" id="t-disk-sub"></span></button>
+              <div><span class="v" id="v-cpu">—</span><span class="k">CPU</span></div>
+              <div><span class="v" id="v-ram">—</span><span class="k">RAM</span></div>
             </div>
             <p class="sub small" id="v-extra"></p>
+            <div class="power" id="boost-card">
+              <button class="pbtn" id="boost-btn" aria-labelledby="boost-title"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round"><path d="M12 3v8" /><path d="M6.3 7.5a8 8 0 1 0 11.4 0" /></svg></button>
+              <div><div class="power-title" id="boost-title"></div><div class="sub small" id="boost-status"></div></div>
+            </div>
           </div>
-        </div>
-        <div class="card grow">
-          <div class="card-title"><h2 data-i18n="topIssues"></h2><button class="link" data-go="checks" data-i18n="seeAll"></button></div>
-          <ul class="rows" id="top-issues"></ul>
         </div>
       </section>
 
