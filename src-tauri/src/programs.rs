@@ -21,6 +21,30 @@ pub struct Program {
     pub can_uninstall: bool,
 }
 
+/// What RigCheck remembers about a program when its uninstaller is started,
+/// so it can look for leftovers once the program is gone.
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub id: String,
+    pub name: String,
+    pub publisher: String,
+    pub install_location: String,
+}
+
+static UNINSTALLED: std::sync::Mutex<Vec<Snapshot>> = std::sync::Mutex::new(Vec::new());
+
+pub fn snapshot(id: &str) -> Option<Snapshot> {
+    UNINSTALLED.lock().ok()?.iter().find(|s| s.id == id).cloned()
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn remember(s: Snapshot) {
+    if let Ok(mut v) = UNINSTALLED.lock() {
+        v.retain(|x| x.id != s.id);
+        v.push(s);
+    }
+}
+
 /// "20240131" → "2024-01-31".
 pub fn format_date(s: &str) -> Option<String> {
     let s = s.trim();
@@ -117,17 +141,55 @@ mod win {
                 "This program has no uninstaller. Try Windows Settings → Apps.",
             ));
         }
+        remember(Snapshot {
+            id: id.to_string(),
+            name: s(&k, "DisplayName"),
+            publisher: s(&k, "Publisher"),
+            install_location: s(&k, "InstallLocation"),
+        });
         let (exe, args) = crate::shell::split_command(&cmd);
         crate::fixes::log(&format!("UNINSTALL started: {} ({cmd})", s(&k, "DisplayName")));
         crate::shell::open(&exe, &args)
     }
+
+    /// Is the program with this id still in the list of installed programs?
+    pub fn is_installed(id: &str) -> bool {
+        id.split_once('|').is_some_and(|(src, sub)| open(src, Some(sub)).is_some())
+    }
+
+    /// Install folders of every program still installed (never offered as leftovers).
+    pub fn install_locations() -> Vec<String> {
+        let mut out = vec![];
+        for (src, _, _) in SOURCES {
+            let Some(root) = open(src, None) else { continue };
+            for sub in root.enum_keys().flatten() {
+                if let Ok(k) = root.open_subkey(&sub) {
+                    let loc = s(&k, "InstallLocation");
+                    if !loc.trim().is_empty() {
+                        out.push(loc.trim().trim_matches('"').to_string());
+                    }
+                }
+            }
+        }
+        out
+    }
 }
 
 #[cfg(windows)]
-pub use win::{list, uninstall};
+pub use win::{install_locations, is_installed, list, uninstall};
 
 #[cfg(not(windows))]
 pub fn list() -> Vec<Program> {
+    vec![]
+}
+
+#[cfg(not(windows))]
+pub fn is_installed(_id: &str) -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn install_locations() -> Vec<String> {
     vec![]
 }
 

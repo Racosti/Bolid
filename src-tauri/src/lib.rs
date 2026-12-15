@@ -5,6 +5,7 @@ mod disk;
 mod fixes;
 mod hw;
 mod i18n;
+mod leftovers;
 mod nettest;
 mod programs;
 mod shell;
@@ -128,6 +129,20 @@ async fn program_uninstall(id: String, lang: String) -> Result<(), String> {
     programs::uninstall(&id)
 }
 
+/// After an uninstall: folders and registry keys the program left behind.
+#[tauri::command]
+async fn leftovers_scan(id: String, lang: String) -> Result<Vec<leftovers::Item>, String> {
+    i18n::set_language(&lang);
+    leftovers::scan(&id)
+}
+
+/// Remove the leftovers the user ticked: folders to the Recycle Bin, keys with a backup.
+#[tauri::command]
+async fn leftovers_remove(id: String, items: Vec<String>, lang: String) -> Result<leftovers::Report, String> {
+    i18n::set_language(&lang);
+    leftovers::remove(&id, &items)
+}
+
 #[tauri::command]
 async fn drives() -> Vec<disk::Drive> {
     disk::drives()
@@ -216,6 +231,8 @@ pub fn run() {
             startup_set,
             programs_list,
             program_uninstall,
+            leftovers_scan,
+            leftovers_remove,
             drives,
             disk_usage,
             reveal,
