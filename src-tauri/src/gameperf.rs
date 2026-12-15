@@ -51,6 +51,31 @@ pub struct Measurement {
     pub throttle: Throttle,
     /// Plain-language notes (why there is no FPS, what throttling means).
     pub notes: Vec<String>,
+    /// Graphics card and its driver version at the time (driver watch).
+    #[serde(default)]
+    pub gpu: Option<String>,
+    #[serde(default)]
+    pub driver: Option<String>,
+    /// Windows build with update number, e.g. "26100.4652".
+    #[serde(default)]
+    pub os_build: Option<String>,
+    /// Overlays and capture tools that were running.
+    #[serde(default)]
+    pub overlays: Vec<String>,
+    /// Likely causes of the hitches ("stutter detective").
+    #[serde(default)]
+    pub causes: Vec<String>,
+    /// Sync, latency and bottleneck advice.
+    #[serde(default)]
+    pub advice: Vec<String>,
+    /// Average latency in ms and which PresentMon metric it is.
+    #[serde(default)]
+    pub latency_ms: Option<f64>,
+    #[serde(default)]
+    pub latency_kind: Option<String>,
+    /// "gpu", "cpu" or "cap" (FPS held by a limit / V-Sync).
+    #[serde(default)]
+    pub bound: Option<String>,
 }
 
 /* ---------- Pure parts (tested) ---------- */
@@ -79,22 +104,353 @@ pub fn fps_stats(frames: &[f64]) -> Option<FpsStats> {
     })
 }
 
-/// Frame times from a PresentMon CSV. Takes the swap chain with the most frames.
-pub fn parse_presentmon(csv: &str) -> Vec<f64> {
+/// One frame from PresentMon.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Frame {
+    /// ms since the first frame (end of this frame).
+    pub t: f64,
+    pub ft: f64,
+    pub gpu_busy: Option<f64>,
+    pub latency: Option<f64>,
+    pub mode: String,
+    pub tearing: Option<bool>,
+}
+
+/// Frames from a PresentMon CSV, plus the name of the latency column found.
+/// Takes the swap chain with the most frames.
+pub fn parse_frames(csv: &str) -> (Vec<Frame>, Option<String>) {
     let mut lines = csv.lines();
-    let Some(header) = lines.next() else { return vec![] };
+    let Some(header) = lines.next() else { return (vec![], None) };
     let cols: Vec<&str> = header.split(',').map(str::trim).collect();
     let find = |names: &[&str]| cols.iter().position(|c| names.iter().any(|n| c.eq_ignore_ascii_case(n)));
-    let Some(ft) = find(&["FrameTime", "MsBetweenPresents"]) else { return vec![] };
+    let Some(ft) = find(&["FrameTime", "MsBetweenPresents"]) else { return (vec![], None) };
     let chain = find(&["SwapChainAddress"]);
-    let mut by_chain: std::collections::HashMap<String, Vec<f64>> = Default::default();
+    let gpu = find(&["GPUBusy", "MsGPUBusy", "MsGPUActive"]);
+    let mode = find(&["PresentMode"]);
+    let tear = find(&["AllowsTearing"]);
+    // Best latency metric available: PC latency needs Reflex-style markers,
+    // display latency is always there in PresentMon 2.
+    let lat_names = ["PCLatency", "MsPCLatency", "AllInputToPhotonLatency", "MsAllInputToPhotonLatency", "DisplayLatency", "MsDisplayLatency"];
+    let lat_cols: Vec<(usize, &str)> = lat_names.iter().filter_map(|n| find(&[n]).map(|i| (i, *n))).collect();
+    let mut by_chain: std::collections::HashMap<String, Vec<Vec<&str>>> = Default::default();
     for l in lines {
         let f: Vec<&str> = l.split(',').collect();
-        let Some(v) = f.get(ft).and_then(|v| v.trim().parse::<f64>().ok()) else { continue };
+        if f.get(ft).and_then(|v| v.trim().parse::<f64>().ok()).is_none() {
+            continue;
+        }
         let key = chain.and_then(|c| f.get(c)).unwrap_or(&"").to_string();
-        by_chain.entry(key).or_default().push(v);
+        by_chain.entry(key).or_default().push(f);
     }
-    by_chain.into_values().max_by_key(Vec::len).unwrap_or_default()
+    let Some(rows) = by_chain.into_values().max_by_key(Vec::len) else { return (vec![], None) };
+    let num = |f: &[&str], i: Option<usize>| i.and_then(|i| f.get(i)).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+    // Use the first latency column that has numbers in most rows.
+    let lat = lat_cols
+        .into_iter()
+        .find(|(i, _)| rows.iter().filter(|f| num(f, Some(*i)).is_some()).count() * 2 >= rows.len());
+    let mut t = 0.0;
+    let frames = rows
+        .iter()
+        .map(|f| {
+            let ftv = num(f, Some(ft)).unwrap_or(0.0);
+            t += ftv;
+            Frame {
+                t,
+                ft: ftv,
+                gpu_busy: num(f, gpu),
+                latency: lat.and_then(|(i, _)| num(f, Some(i))),
+                mode: mode.and_then(|i| f.get(i)).map(|s| s.trim().to_string()).unwrap_or_default(),
+                tearing: tear.and_then(|i| f.get(i)).map(|s| s.trim() == "1"),
+            }
+        })
+        .collect();
+    (frames, lat.map(|(_, n)| n.trim_start_matches("Ms").to_string()))
+}
+
+/// Frame times from a PresentMon CSV. Takes the swap chain with the most frames.
+#[cfg(test)]
+pub fn parse_presentmon(csv: &str) -> Vec<f64> {
+    parse_frames(csv).0.into_iter().map(|f| f.ft).collect()
+}
+
+/* ---------- Stutter detective ---------- */
+
+/// What the PC was doing, sampled twice a second during the measurement.
+#[derive(Debug, Clone, Default)]
+pub struct Sample {
+    /// ms since sampling started.
+    pub t: f64,
+    pub cpu_limit: Option<f64>,
+    /// % of CPU time spent in drivers' deferred calls (what LatencyMon watches).
+    pub dpc: Option<f64>,
+    /// Pages read back from disk per second (RAM full).
+    pub pages_in: Option<f64>,
+    /// Game's graphics memory in bytes: dedicated (on the card) and shared (system RAM).
+    pub vram_ded: Option<f64>,
+    pub vram_shared: Option<f64>,
+    /// Game's disk traffic in bytes per second.
+    pub read_bps: f64,
+    pub write_bps: f64,
+    /// The busiest other program and its CPU use (% of one core).
+    pub other: Option<(String, f64)>,
+    /// Average load of the first and second half of the logical CPUs.
+    pub halves: Option<(f64, f64)>,
+}
+
+/// PresentMon starts tracing a moment after sampling starts.
+const PM_OFFSET_MS: f64 = 700.0;
+
+/// End times (ms) of the hitch frames, same rule as `fps_stats`.
+pub fn stutter_times(frames: &[Frame]) -> Vec<f64> {
+    if frames.len() < 10 {
+        return vec![];
+    }
+    let mut sorted: Vec<f64> = frames.iter().map(|f| f.ft).collect();
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let median = sorted[sorted.len() / 2];
+    frames.iter().filter(|f| f.ft > median * 2.0 && f.ft - median >= 8.0).map(|f| f.t).collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Cause {
+    Vram,
+    Paging,
+    DiskRead,
+    DiskWrite,
+    OtherApp,
+    Drivers,
+    Throttle,
+    Unknown,
+}
+
+/// Which cause fits the samples around one hitch, most specific first.
+pub fn cause_at(window: &[&Sample], vram_total: Option<f64>) -> (Cause, Option<String>) {
+    const MB: f64 = 1024.0 * 1024.0;
+    let max = |f: &dyn Fn(&Sample) -> Option<f64>| window.iter().filter_map(|s| f(s)).reduce(f64::max);
+    let ded = max(&|s| s.vram_ded);
+    let shared = max(&|s| s.vram_shared).unwrap_or(0.0);
+    let vram_full = match (ded, vram_total) {
+        (Some(d), Some(total)) if total > 0.0 => d >= total * 0.9 && shared >= 300.0 * MB,
+        _ => shared >= 600.0 * MB,
+    };
+    if vram_full {
+        return (Cause::Vram, None);
+    }
+    if max(&|s| s.pages_in).unwrap_or(0.0) >= 300.0 {
+        return (Cause::Paging, None);
+    }
+    if max(&|s| Some(s.read_bps)).unwrap_or(0.0) >= 80.0 * MB {
+        return (Cause::DiskRead, None);
+    }
+    if max(&|s| Some(s.write_bps)).unwrap_or(0.0) >= 8.0 * MB {
+        return (Cause::DiskWrite, None);
+    }
+    if let Some((name, _)) = window
+        .iter()
+        .filter_map(|s| s.other.clone())
+        .filter(|o| o.1 >= 80.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        return (Cause::OtherApp, Some(name));
+    }
+    if max(&|s| s.dpc).unwrap_or(0.0) >= 4.0 {
+        return (Cause::Drivers, None);
+    }
+    if window.iter().filter_map(|s| s.cpu_limit).any(|l| l < 85.0) {
+        return (Cause::Throttle, None);
+    }
+    (Cause::Unknown, None)
+}
+
+/// Plain-language list of likely hitch causes, most frequent first.
+pub fn diagnose(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -> Vec<String> {
+    let hitches = stutter_times(frames);
+    if hitches.is_empty() || samples.is_empty() {
+        return vec![];
+    }
+    let mut counts: std::collections::BTreeMap<Cause, (usize, Vec<String>)> = Default::default();
+    for t in &hitches {
+        let at = t + PM_OFFSET_MS;
+        let window: Vec<&Sample> = samples.iter().filter(|s| s.t >= at - 1000.0 && s.t <= at + 1000.0).collect();
+        let (c, who) = cause_at(&window, vram_total);
+        let e = counts.entry(c).or_default();
+        e.0 += 1;
+        if let Some(w) = who {
+            if !e.1.contains(&w) {
+                e.1.push(w);
+            }
+        }
+    }
+    let total = hitches.len();
+    let mut list: Vec<(Cause, usize, Vec<String>)> = counts.into_iter().map(|(c, (n, w))| (c, n, w)).collect();
+    list.sort_by_key(|x| std::cmp::Reverse(x.1));
+    list.into_iter()
+        .filter(|(c, n, _)| *c == Cause::Unknown || *n >= 2 || *n * 3 >= total)
+        .map(|(c, n, who)| cause_text(c, n, total, &who.join(", ")))
+        .collect()
+}
+
+fn cause_text(c: Cause, n: usize, total: usize, who: &str) -> String {
+    let lead = t(format!("{n} z {total} przycięć: "), format!("{n} of {total} hitches: "));
+    let rest = match c {
+        Cause::Vram => t(
+            "zabrakło pamięci karty graficznej (VRAM), więc gra przeniosła część danych do wolniejszej pamięci RAM. Obniż jakość tekstur o jeden poziom albo rozdzielczość cieni.",
+            "the graphics card ran out of memory (VRAM), so the game moved some data into slower system RAM. Lower texture quality by one step, or shadow resolution.",
+        ),
+        Cause::Paging => t(
+            "zabrakło pamięci RAM i Windows doczytywał dane z dysku. Zamknij przeglądarkę i inne programy albo dołóż RAM.",
+            "system RAM ran out and Windows read data back from the disk. Close the browser and other apps, or add RAM.",
+        ),
+        Cause::DiskRead => t(
+            "gra w tym momencie mocno wczytywała dane z dysku (nowy obszar mapy). Na dysku HDD to typowe; na SSD przycięcia z tego powodu są krótsze.",
+            "the game was loading a lot of data from disk at that moment (a new map area). Typical on a hard drive; on an SSD these hitches are shorter.",
+        ),
+        Cause::DiskWrite => t(
+            "gra w tym czasie zapisywała dane, najczęściej budowała pamięć shaderów. Takie przycięcia zwykle znikają po kilku uruchomieniach i wracają po aktualizacji sterownika lub gry.",
+            "the game was writing data at that time, usually building its shader cache. These hitches usually fade after a few sessions and return after a driver or game update.",
+        ),
+        Cause::OtherApp => t(
+            format!("w tym momencie inny program mocno obciążał procesor: {who}. Zamknij go na czas gry."),
+            format!("another program was using a lot of CPU at that moment: {who}. Close it while gaming."),
+        ),
+        Cause::Drivers => t(
+            "sterowniki zajmowały procesor (wysokie DPC). Częste przyczyny: sterownik Wi-Fi lub karty sieciowej, audio, stary sterownik chipsetu. Zaktualizuj je; szczegóły pokaże program LatencyMon.",
+            "drivers were holding the CPU (high DPC time). Common culprits: Wi-Fi or network, audio, an old chipset driver. Update them; LatencyMon shows the details.",
+        ),
+        Cause::Throttle => t(
+            "procesor w tej chwili zwalniał przez temperaturę lub limit mocy.",
+            "the CPU was slowing down from heat or a power limit at that moment.",
+        ),
+        Cause::Unknown => t(
+            "nie widać przyczyny po stronie komputera. To zwykle sama gra (kompilacja shaderów w locie, wczytywanie świata) albo sieć.",
+            "no cause visible on the PC side. Usually the game itself (shader compilation on the fly, world streaming) or the network.",
+        ),
+    };
+    format!("{lead}{rest}")
+}
+
+/* ---------- Sync, latency and bottleneck advice ---------- */
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Advice {
+    pub bound: Option<String>,
+    pub latency_ms: Option<f64>,
+    pub notes: Vec<String>,
+}
+
+pub fn advise(frames: &[Frame], refresh_hz: Option<u32>) -> Advice {
+    let mut a = Advice::default();
+    if frames.len() < 10 {
+        return a;
+    }
+    let n = frames.len() as f64;
+    let avg_ft = frames.iter().map(|f| f.ft).sum::<f64>() / n;
+    let fps = 1000.0 / avg_ft;
+    let lats: Vec<f64> = frames.iter().filter_map(|f| f.latency).collect();
+    if !lats.is_empty() {
+        a.latency_ms = Some(lats.iter().sum::<f64>() / lats.len() as f64);
+    }
+    // Held by a cap: almost every frame takes the same time, near a common limit.
+    let steady = frames.iter().filter(|f| (f.ft - avg_ft).abs() <= avg_ft * 0.08).count() as f64 / n >= 0.9;
+    let near_refresh = refresh_hz.is_some_and(|hz| (fps - hz as f64).abs() <= hz as f64 * 0.03);
+    let gpu: Vec<f64> = frames.iter().filter_map(|f| f.gpu_busy).collect();
+    let gpu_share = (gpu.len() * 2 >= frames.len()).then(|| gpu.iter().sum::<f64>() / gpu.len() as f64 / avg_ft);
+    if steady && (near_refresh || [30.0, 60.0, 120.0, 144.0, 165.0, 240.0].iter().any(|c| (fps - c).abs() <= c * 0.02)) {
+        a.bound = Some("cap".into());
+        a.notes.push(t(
+            format!("FPS trzyma się równo {fps:.0}: działa limit klatek lub V-Sync. Karta ma zapas, więc to dobry, płynny stan."),
+            format!("FPS holds steady at {fps:.0}: a frame limit or V-Sync is active. The card has headroom, which is a good, smooth state."),
+        ));
+    } else if let Some(share) = gpu_share {
+        if share >= 0.9 {
+            a.bound = Some("gpu".into());
+            a.notes.push(t(
+                "Ogranicza karta graficzna (pracuje cały czas). Więcej FPS dadzą niższe ustawienia grafiki albo DLSS/FSR/XeSS. Gdy karta jest w 100% zajęta, rośnie opóźnienie: włącz NVIDIA Reflex / AMD Anti-Lag albo ustaw limit FPS trochę poniżej obecnych wyników.",
+                "The graphics card is the limit (busy all the time). Lower graphics settings or DLSS/FSR/XeSS give more FPS. When the card is 100% busy, latency goes up: turn on NVIDIA Reflex / AMD Anti-Lag or cap FPS slightly below what you get now.",
+            ));
+        } else if share <= 0.75 {
+            a.bound = Some("cpu".into());
+            a.notes.push(t(
+                "Ogranicza procesor (karta czeka na kolejne klatki). Obniżanie grafiki niewiele da; pomogą ustawienia obciążające CPU (zasięg widzenia, tłum, fizyka) i zamknięcie programów w tle.",
+                "The processor is the limit (the card waits for frames). Lowering graphics won't help much; settings that load the CPU (view distance, crowds, physics) and closing background apps will.",
+            ));
+        }
+    }
+    if let Some(hz) = refresh_hz.filter(|h| *h >= 50) {
+        let tearing = frames.iter().filter(|f| f.tearing == Some(true)).count() * 2 >= frames.len();
+        if fps > hz as f64 * 1.02 && tearing {
+            let cap = hz.saturating_sub(3);
+            a.notes.push(t(
+                format!("FPS ({fps:.0}) jest powyżej odświeżania monitora ({hz} Hz), więc G-Sync/FreeSync nie działa i obraz może się rozrywać. Jeśli masz G-Sync/FreeSync: ustaw limit FPS na {cap} i V-Sync w panelu sterownika (zalecenie Blur Busters) albo włącz Reflex/Anti-Lag, które robią to samo."),
+                format!("FPS ({fps:.0}) is above the monitor's refresh rate ({hz} Hz), so G-Sync/FreeSync is not active and the image may tear. If you have G-Sync/FreeSync: cap FPS at {cap} and turn on V-Sync in the driver panel (Blur Busters' advice), or enable Reflex/Anti-Lag, which do the same."),
+            ));
+        }
+    }
+    let composed = frames.iter().filter(|f| f.mode.to_lowercase().starts_with("composed")).count() * 2 >= frames.len();
+    if composed {
+        a.notes.push(t(
+            "Obraz gry przechodzi przez kompozytor Windows (tryb „Composed”), co dodaje opóźnienie. Ustaw w grze pełny ekran albo włącz „Optymalizacje gier w oknie” (karta na stronie Sprawdzenie).",
+            "The game's image goes through the Windows compositor (\"Composed\" mode), which adds latency. Use fullscreen in the game, or turn on \"Optimizations for windowed games\" (card on the Checkup page).",
+        ));
+    }
+    a
+}
+
+/* ---------- Overlays, driver ---------- */
+
+/// Overlays and capture tools that hook into games. (exe, name)
+pub const OVERLAYS: &[(&str, &str)] = &[
+    ("gameoverlayui.exe", "Steam"),
+    ("nvidia overlay.exe", "NVIDIA"),
+    ("rtss.exe", "RivaTuner (RTSS)"),
+    ("msiafterburner.exe", "MSI Afterburner"),
+    ("gamebar.exe", "Xbox Game Bar"),
+    ("discord.exe", "Discord"),
+    ("medal.exe", "Medal"),
+    ("overwolf.exe", "Overwolf"),
+    ("obs64.exe", "OBS"),
+];
+
+pub fn overlays_in(names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = OVERLAYS
+        .iter()
+        .filter(|(exe, _)| names.iter().any(|n| n.eq_ignore_ascii_case(exe)))
+        .map(|(_, label)| label.to_string())
+        .collect();
+    out.dedup();
+    out
+}
+
+/// Windows driver version to the version people know: NVIDIA 32.0.15.7247 -> 572.47.
+pub fn nice_driver(gpu: &str, version: &str) -> String {
+    if gpu.to_lowercase().contains("nvidia") {
+        let digits: String = version.chars().filter(char::is_ascii_digit).collect();
+        if digits.len() >= 5 {
+            let last = &digits[digits.len() - 5..];
+            return format!("{}.{}", &last[..3], &last[3..]);
+        }
+    }
+    version.to_string()
+}
+
+/// Per-half CPU loads -> note for dual-CCD Ryzen X3D (first half = CCD0 with the V-Cache).
+pub fn ccd_note(samples: &[Sample]) -> Option<String> {
+    let h: Vec<(f64, f64)> = samples.iter().filter_map(|s| s.halves).collect();
+    if h.len() < 4 {
+        return None;
+    }
+    let a = h.iter().map(|x| x.0).sum::<f64>() / h.len() as f64;
+    let b = h.iter().map(|x| x.1).sum::<f64>() / h.len() as f64;
+    Some(if b > a + 15.0 {
+        t(
+            format!("Gra działała głównie na rdzeniach BEZ 3D V-Cache (CCD0: {a:.0}%, CCD1: {b:.0}%). Sprawdź kartę „Rdzenie dla gier” na stronie Sprawdzenie i zaznacz w Game Bar (Win+G) „Zapamiętaj, że to gra”."),
+            format!("The game ran mostly on the cores WITHOUT 3D V-Cache (CCD0: {a:.0}%, CCD1: {b:.0}%). See the \"Cores for games\" card on the Checkup page and tick \"Remember this is a game\" in Game Bar (Win+G)."),
+        )
+    } else {
+        t(
+            format!("Gra działała na rdzeniach z 3D V-Cache (CCD0: {a:.0}%, CCD1: {b:.0}%). Tak ma być."),
+            format!("The game ran on the 3D V-Cache cores (CCD0: {a:.0}%, CCD1: {b:.0}%). As it should."),
+        )
+    })
 }
 
 /// nvidia-smi "clocks_throttle_reasons.active" bitmask, e.g. "0x0000000000000004".
@@ -186,7 +542,7 @@ fn save(m: &Measurement) {
 
 /// Measure the running game for `SECONDS`. `presentmon`: path of the bundled exe.
 pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, String> {
-    let (_, exe, _) = crate::checks::game_priority::running_game().ok_or_else(|| {
+    let (pid, exe, _) = crate::checks::game_priority::running_game().ok_or_else(|| {
         t(
             "Nie widzę uruchomionej gry. Włącz grę (ze Steam, Epic, GOG, Xbox, EA, Ubisoft, Riot lub Battle.net), zagraj chwilę i wtedy kliknij pomiar.",
             "No running game found. Start a game (from Steam, Epic, GOG, Xbox, EA, Ubisoft, Riot or Battle.net), play for a moment, then click measure.",
@@ -205,20 +561,36 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
         notes.push(e.clone());
     }
 
-    let (cpu, gpu) = platform::sample(SECONDS);
+    let x3d = crate::cpuinfo::dual_ccd_x3d(&crate::cpuinfo::get().name);
+    let run = platform::sample(SECONDS, pid, x3d);
     if let Ok(handle) = started {
         platform::wait(handle, 40);
     }
-    let fps = std::fs::read_to_string(&csv).ok().and_then(|s| fps_stats(&parse_presentmon(&s)));
+    let (frames, latency_kind) = std::fs::read_to_string(&csv).map(|s| parse_frames(&s)).unwrap_or_default();
     let _ = std::fs::remove_file(&csv);
+    let ft: Vec<f64> = frames.iter().map(|f| f.ft).collect();
+    let fps = fps_stats(&ft);
     if fps.is_none() && notes.is_empty() {
         notes.push(t(
             "PresentMon nie zapisał klatek. Gra musi być na pierwszym planie i rysować obraz (nie w menu pauzy ani zminimalizowana).",
             "PresentMon recorded no frames. The game must be in the foreground and rendering (not paused or minimized).",
         ));
     }
-    let throttle = summarize(&cpu, &gpu);
+    let throttle = summarize(&run.cpu, &run.gpu);
     notes.extend(throttle_notes(&throttle));
+    let causes = diagnose(&frames, &run.samples, run.vram_total);
+    let mut adv = advise(&frames, run.refresh_hz);
+    if x3d {
+        adv.notes.extend(ccd_note(&run.samples));
+    }
+    let (gpu, driver) = match platform::gpu_driver() {
+        Some((g, v)) => {
+            let d = nice_driver(&g, &v);
+            (Some(g), Some(d))
+        }
+        None => (None, None),
+    };
+    let os = crate::cpuinfo::get().os_build_full.clone();
     let m = Measurement {
         at: crate::fixes::now(),
         game: exe,
@@ -227,13 +599,94 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
         fps,
         throttle,
         notes,
+        gpu,
+        driver,
+        os_build: (!os.is_empty()).then_some(os),
+        overlays: overlays_in(&run.processes),
+        causes,
+        advice: adv.notes,
+        latency_ms: adv.latency_ms,
+        latency_kind: adv.latency_ms.and(latency_kind),
+        bound: adv.bound,
     };
     save(&m);
     Ok(m)
 }
 
+/// What the sampler collected.
+#[derive(Default)]
+pub struct Run {
+    pub cpu: Vec<f64>,
+    pub gpu: Vec<(u64, f64)>,
+    pub samples: Vec<Sample>,
+    pub processes: Vec<String>,
+    pub vram_total: Option<f64>,
+    pub refresh_hz: Option<u32>,
+}
+
+/// Graphics driver now, for the driver watch.
+#[derive(Debug, Clone, Serialize)]
+pub struct DriverWatch {
+    pub gpu: Option<String>,
+    pub driver: Option<String>,
+    pub os_build: Option<String>,
+    /// Latest measurement that recorded a driver: (game, driver, windows build, time).
+    pub last_game: Option<String>,
+    pub last_driver: Option<String>,
+    pub last_os: Option<String>,
+    pub last_at: Option<u64>,
+    pub driver_changed: bool,
+    pub os_changed: bool,
+    /// "nvidia", "amd", "intel" or "" for the driver archive link.
+    pub vendor: String,
+}
+
+pub fn vendor_of(gpu: &str) -> &'static str {
+    let g = gpu.to_lowercase();
+    if g.contains("nvidia") || g.contains("geforce") {
+        "nvidia"
+    } else if g.contains("amd") || g.contains("radeon") {
+        "amd"
+    } else if g.contains("intel") {
+        "intel"
+    } else {
+        ""
+    }
+}
+
+pub fn watch_from(now_gpu: Option<String>, now_driver: Option<String>, now_os: Option<String>, history: &[Measurement]) -> DriverWatch {
+    let last = history.iter().rev().find(|m| m.driver.is_some());
+    let driver_changed = matches!((&now_driver, last.and_then(|m| m.driver.as_ref())), (Some(a), Some(b)) if a != b);
+    let os_changed = matches!((&now_os, last.and_then(|m| m.os_build.as_ref())), (Some(a), Some(b)) if a != b);
+    DriverWatch {
+        vendor: now_gpu.as_deref().map(vendor_of).unwrap_or("").to_string(),
+        gpu: now_gpu,
+        driver: now_driver,
+        os_build: now_os,
+        last_game: last.map(|m| m.game.clone()),
+        last_driver: last.and_then(|m| m.driver.clone()),
+        last_os: last.and_then(|m| m.os_build.clone()),
+        last_at: last.map(|m| m.at),
+        driver_changed,
+        os_changed,
+    }
+}
+
+pub fn driver_watch() -> DriverWatch {
+    let (gpu, driver) = match platform::gpu_driver() {
+        Some((g, v)) => {
+            let d = nice_driver(&g, &v);
+            (Some(g), Some(d))
+        }
+        None => (None, None),
+    };
+    let os = crate::cpuinfo::get().os_build_full.clone();
+    watch_from(gpu, driver, (!os.is_empty()).then_some(os), &history())
+}
+
 #[cfg(windows)]
 mod platform {
+    use super::{Run, Sample};
     use crate::i18n::t;
     use std::path::Path;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
@@ -244,33 +697,18 @@ mod platform {
 
     /// Start PresentMon for the game. Asks for admin rights (UAC) unless RigCheck already has them.
     pub fn start_presentmon(pm: &Path, exe: &str, csv: &Path) -> Result<Proc, String> {
-        use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-        use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
-        let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
         let args = format!(
             "--process_name \"{exe}\" --output_file \"{}\" --timed {} --terminate_after_timed --no_console_stats --stop_existing_session --session_name RigCheck_PresentMon",
             csv.display(),
             super::SECONDS
         );
-        // SAFETY: simple query of the current token.
-        let admin = unsafe { IsUserAnAdmin() } != 0;
-        let (verb, file, params) = (wide(if admin { "open" } else { "runas" }), wide(&pm.display().to_string()), wide(&args));
-        // SAFETY: zeroed struct with cbSize set; strings live until the call returns.
-        let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
-        info.fMask = SEE_MASK_NOCLOSEPROCESS;
-        info.lpVerb = verb.as_ptr();
-        info.lpFile = file.as_ptr();
-        info.lpParameters = params.as_ptr();
-        info.nShow = SW_HIDE;
-        // SAFETY: info is fully initialised above.
-        if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess.is_null() {
-            return Err(t(
+        match crate::shell::run_elevated(&pm.display().to_string(), &args) {
+            Some(h) => Ok(Proc(h)),
+            None => Err(t(
                 "Bez zgody administratora nie da się zmierzyć FPS (Windows udostępnia dane o klatkach tylko adminowi). Zmierzyłem za to, czy sprzęt zwalnia.",
                 "Without administrator permission FPS can't be measured (Windows only gives frame data to admins). Throttling was measured instead.",
-            ));
+            )),
         }
-        Ok(Proc(info.hProcess))
     }
 
     pub fn wait(p: Proc, extra_secs: u32) {
@@ -282,39 +720,130 @@ mod platform {
         }
     }
 
-    /// Sample CPU limit and NVIDIA reasons once a second.
-    pub fn sample(seconds: u64) -> (Vec<f64>, Vec<(u64, f64)>) {
-        #[derive(serde::Deserialize)]
-        #[serde(rename_all = "PascalCase")]
-        struct P {
-            percent_performance_limit: Option<u32>,
+    /// Sample twice a second: CPU limit, drivers' DPC time, paging, the game's
+    /// VRAM and disk traffic, the busiest other program; NVIDIA reasons once a second.
+    pub fn sample(seconds: u64, game_pid: u32, halves: bool) -> Run {
+        use sysinfo::{Gpus, Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+        let mut run = Run::default();
+        let mut q = crate::pdh::Query::open();
+        let idx = q.as_mut().map(|q| {
+            (
+                q.add(r"\Processor Information(_Total)\% Performance Limit"),
+                q.add(r"\Processor(_Total)\% DPC Time"),
+                q.add(r"\Memory\Pages Input/sec"),
+                q.add(r"\GPU Process Memory(*)\Dedicated Usage"),
+                q.add(r"\GPU Process Memory(*)\Shared Usage"),
+            )
+        });
+        if let Some(q) = &q {
+            q.collect();
         }
-        let con = crate::checks::wmi().ok();
-        let mut cpu = vec![];
-        let mut gpu = vec![];
+        let mut sys = System::new().ok();
+        let kind = ProcessRefreshKind::nothing().with_cpu().with_disk_usage();
+        if let Some(sys) = sys.as_mut() {
+            sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+            sys.refresh_cpu_usage();
+            run.processes = sys.processes().values().map(|p| p.name().to_string_lossy().to_lowercase()).collect();
+        }
+        run.vram_total = Gpus::new_with_refreshed_list()
+            .ok()
+            .and_then(|g| g.iter().filter_map(|g| g.total_memory()).max())
+            .map(|b| b as f64);
+        run.refresh_hz = refresh_rate();
+        let prefix = format!("pid_{game_pid}_");
+        let me = std::process::id();
+        let tick = std::time::Duration::from_millis(500);
+        let start = std::time::Instant::now();
+        let end = start + std::time::Duration::from_secs(seconds);
         let mut nvidia = true;
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        let mut n = 0u32;
+        let mut last = std::time::Instant::now();
         while std::time::Instant::now() < end {
-            let tick = std::time::Instant::now();
-            if let Some(c) = &con {
-                if let Ok(v) = c.raw_query::<P>("SELECT PercentPerformanceLimit FROM Win32_PerfFormattedData_Counters_ProcessorInformation WHERE Name='_Total'") {
-                    if let Some(l) = v.first().and_then(|p| p.percent_performance_limit) {
-                        cpu.push(l as f64);
+            let began = std::time::Instant::now();
+            std::thread::sleep(tick.saturating_sub(began.elapsed()));
+            let secs = last.elapsed().as_secs_f64().max(0.1);
+            last = std::time::Instant::now();
+            let mut s = Sample { t: start.elapsed().as_secs_f64() * 1000.0, ..Default::default() };
+            if let (Some(q), Some((limit, dpc, pages, ded, shared))) = (&q, idx) {
+                if q.collect() {
+                    s.cpu_limit = q.first(limit);
+                    s.dpc = q.first(dpc);
+                    s.pages_in = q.first(pages);
+                    s.vram_ded = q.sum_prefix(ded, &prefix);
+                    s.vram_shared = q.sum_prefix(shared, &prefix);
+                }
+            }
+            if let Some(sys) = sys.as_mut() {
+                sys.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+                if let Some(p) = sys.process(Pid::from_u32(game_pid)) {
+                    let d = p.disk_usage();
+                    s.read_bps = d.read_bytes as f64 / secs;
+                    s.write_bps = d.written_bytes as f64 / secs;
+                }
+                s.other = sys
+                    .processes()
+                    .values()
+                    .filter(|p| p.pid().as_u32() != game_pid && p.pid().as_u32() != me && p.pid().as_u32() > 4)
+                    .map(|p| (p.name().to_string_lossy().to_string(), p.cpu_usage() as f64))
+                    .filter(|(n, _)| !n.eq_ignore_ascii_case("system idle process"))
+                    .max_by(|a, b| a.1.total_cmp(&b.1));
+                if halves {
+                    sys.refresh_cpu_usage();
+                    let loads: Vec<f64> = sys.cpus().iter().map(|c| c.usage() as f64).collect();
+                    if loads.len() >= 4 {
+                        let h = loads.len() / 2;
+                        let avg = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+                        s.halves = Some((avg(&loads[..h]), avg(&loads[h..])));
                     }
                 }
             }
-            if nvidia {
+            if let Some(l) = s.cpu_limit {
+                run.cpu.push(l);
+            }
+            n += 1;
+            if nvidia && n.is_multiple_of(2) {
                 match nvidia_reasons() {
-                    Some(g) => gpu.push(g),
+                    Some(g) => run.gpu.push(g),
                     None => nvidia = false,
                 }
             }
-            let spent = tick.elapsed();
-            if spent < std::time::Duration::from_secs(1) {
-                std::thread::sleep(std::time::Duration::from_secs(1) - spent);
-            }
+            run.samples.push(s);
         }
-        (cpu, gpu)
+        run
+    }
+
+    /// Refresh rate of the main display.
+    fn refresh_rate() -> Option<u32> {
+        use windows_sys::Win32::Graphics::Gdi::{EnumDisplaySettingsW, DEVMODEW, ENUM_CURRENT_SETTINGS};
+        // SAFETY: zeroed DEVMODEW with dmSize set, as the API requires.
+        unsafe {
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            (EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut dm) != 0 && dm.dmDisplayFrequency > 1)
+                .then_some(dm.dmDisplayFrequency)
+        }
+    }
+
+    /// The real graphics card (not a virtual one) with the most memory: (name, Windows driver version).
+    pub fn gpu_driver() -> Option<(String, String)> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "PascalCase")]
+        struct Vc {
+            name: Option<String>,
+            driver_version: Option<String>,
+            #[serde(rename = "AdapterRAM")]
+            adapter_ram: Option<u64>,
+        }
+        let con = crate::checks::wmi().ok()?;
+        let list: Vec<Vc> = con.raw_query("SELECT Name, DriverVersion, AdapterRAM FROM Win32_VideoController").ok()?;
+        list.into_iter()
+            .filter(|v| v.name.as_deref().is_some_and(|n| !crate::games::is_virtual_gpu(n)))
+            .max_by_key(|v| {
+                let n = v.name.clone().unwrap_or_default().to_lowercase();
+                // Integrated graphics report shared memory; prefer a discrete card.
+                (n.contains("nvidia") || n.contains("radeon rx") || n.contains("arc"), v.adapter_ram.unwrap_or(0))
+            })
+            .and_then(|v| Some((v.name?, v.driver_version?)))
     }
 
     fn nvidia_reasons() -> Option<(u64, f64)> {
@@ -337,14 +866,18 @@ mod platform {
 
 #[cfg(not(windows))]
 mod platform {
+    use super::Run;
     use std::path::Path;
     pub struct Proc;
     pub fn start_presentmon(_: &Path, _: &str, _: &Path) -> Result<Proc, String> {
         Err(crate::i18n::t("To działa tylko w Windows.", "This only works on Windows."))
     }
     pub fn wait(_: Proc, _: u32) {}
-    pub fn sample(_: u64) -> (Vec<f64>, Vec<(u64, f64)>) {
-        (vec![], vec![])
+    pub fn sample(_: u64, _: u32, _: bool) -> Run {
+        Run::default()
+    }
+    pub fn gpu_driver() -> Option<(String, String)> {
+        None
     }
 }
 
@@ -393,5 +926,103 @@ mod tests {
         assert!(notes[0].contains("held back 50%"));
         assert!(notes[1].contains("heat 50%"));
         assert!(summarize(&[], &[]).gpu_thermal_pct.is_none());
+    }
+
+    fn frames(fts: &[f64]) -> Vec<Frame> {
+        let mut t = 0.0;
+        fts.iter()
+            .map(|&ft| {
+                t += ft;
+                Frame { t, ft, ..Default::default() }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parses_presentmon2_columns() {
+        let csv = "Application,SwapChainAddress,PresentMode,AllowsTearing,FrameTime,GPUBusy,DisplayLatency\n\
+                   g.exe,0x1,Hardware: Independent Flip,1,10,9.5,20\n\
+                   g.exe,0x1,Hardware: Independent Flip,1,12,11,NA\n\
+                   g.exe,0x1,Hardware: Independent Flip,1,10,9,22\n";
+        let (f, lat) = parse_frames(csv);
+        assert_eq!(f.len(), 3);
+        assert_eq!(f[1].t, 22.0);
+        assert_eq!(f[0].gpu_busy, Some(9.5));
+        assert_eq!(f[0].tearing, Some(true));
+        assert_eq!(f[1].latency, None);
+        assert_eq!(lat.as_deref(), Some("DisplayLatency"));
+    }
+
+    #[test]
+    fn detective_finds_vram_and_unknown() {
+        crate::i18n::set_language("en");
+        // 200 frames at 10 ms with hitches at ~1 s and ~1.5 s.
+        let mut ft = vec![10.0; 200];
+        ft[100] = 60.0;
+        ft[150] = 60.0;
+        let f = frames(&ft);
+        assert_eq!(stutter_times(&f).len(), 2);
+        const GB: f64 = 1024.0 * 1024.0 * 1024.0;
+        let samples: Vec<Sample> = (0..10)
+            .map(|i| Sample { t: i as f64 * 500.0, vram_ded: Some(7.8 * GB), vram_shared: Some(0.6 * GB), ..Default::default() })
+            .collect();
+        let d = diagnose(&f, &samples, Some(8.0 * GB));
+        assert_eq!(d.len(), 1);
+        assert!(d[0].starts_with("2 of 2 hitches") && d[0].contains("VRAM"));
+        let quiet: Vec<Sample> = (0..10).map(|i| Sample { t: i as f64 * 500.0, ..Default::default() }).collect();
+        assert!(diagnose(&f, &quiet, None)[0].contains("no cause visible"));
+        let busy: Vec<Sample> = (0..10)
+            .map(|i| Sample { t: i as f64 * 500.0, other: Some(("chrome.exe".into(), 150.0)), ..Default::default() })
+            .collect();
+        assert!(diagnose(&f, &busy, None)[0].contains("chrome.exe"));
+        assert!(diagnose(&frames(&[10.0; 50]), &quiet, None).is_empty());
+    }
+
+    #[test]
+    fn advice_bound_and_vrr() {
+        crate::i18n::set_language("en");
+        let gpu_bound: Vec<Frame> = (0..100)
+            .map(|i| Frame { t: i as f64 * 5.0, ft: if i % 2 == 0 { 4.0 } else { 6.0 }, gpu_busy: Some(4.9), tearing: Some(true), latency: Some(15.0), ..Default::default() })
+            .collect();
+        let a = advise(&gpu_bound, Some(144));
+        assert_eq!(a.bound.as_deref(), Some("gpu"));
+        assert_eq!(a.latency_ms, Some(15.0));
+        assert!(a.notes.iter().any(|n| n.contains("cap FPS at 141")));
+        let capped: Vec<Frame> = (0..100).map(|_| Frame { ft: 1000.0 / 60.0, gpu_busy: Some(5.0), ..Default::default() }).collect();
+        assert_eq!(advise(&capped, Some(144)).bound.as_deref(), Some("cap"));
+        let composed: Vec<Frame> = (0..100).map(|i| Frame { ft: 8.0 + (i % 3) as f64, mode: "Composed: Flip".into(), ..Default::default() }).collect();
+        assert!(advise(&composed, None).notes.iter().any(|n| n.contains("Composed")));
+    }
+
+    #[test]
+    fn driver_and_overlays() {
+        assert_eq!(nice_driver("NVIDIA GeForce RTX 4070", "32.0.15.7247"), "572.47");
+        assert_eq!(nice_driver("AMD Radeon RX 7800 XT", "32.0.12011.1036"), "32.0.12011.1036");
+        assert_eq!(overlays_in(&["gameoverlayui.exe".into(), "Discord.exe".into()]), vec!["Steam", "Discord"]);
+        let m = |d: &str| Measurement {
+            at: 1,
+            game: "g.exe".into(),
+            seconds: 30,
+            boost: false,
+            fps: None,
+            throttle: Throttle::default(),
+            notes: vec![],
+            gpu: None,
+            driver: Some(d.into()),
+            os_build: Some("26100.1".into()),
+            overlays: vec![],
+            causes: vec![],
+            advice: vec![],
+            latency_ms: None,
+            latency_kind: None,
+            bound: None,
+        };
+        let w = watch_from(Some("NVIDIA GeForce".into()), Some("621.47".into()), Some("26100.1".into()), &[m("617.42")]);
+        assert!(w.driver_changed && !w.os_changed);
+        assert_eq!(w.vendor, "nvidia");
+        assert_eq!(w.last_driver.as_deref(), Some("617.42"));
+        // Old saved files without the new fields still load.
+        let old = r#"[{"at":1,"game":"g","seconds":30,"boost":false,"fps":null,"throttle":{"samples":0,"cpu_limited_pct":0.0,"cpu_min_limit":null,"gpu_thermal_pct":null,"gpu_power_pct":null,"gpu_max_temp":null},"notes":[]}]"#;
+        assert_eq!(serde_json::from_str::<Vec<Measurement>>(old).unwrap().len(), 1);
     }
 }

@@ -36,6 +36,12 @@ pub fn page_target(page: &str) -> Option<(&'static str, &'static str)> {
         "startup_apps" => ("ms-settings:startupapps", ""),
         "disk_cleanup" => ("cleanmgr.exe", ""),
         "task_manager" => ("taskmgr.exe", ""),
+        "recovery" => ("ms-settings:recovery", ""),
+        "gaming_captures" => ("ms-settings:gaming-gamedvr", ""),
+        // Official driver pages (they list older versions too), opened in the browser.
+        "drivers_nvidia" => ("https://www.nvidia.com/en-us/drivers/", ""),
+        "drivers_amd" => ("https://www.amd.com/en/support/download/drivers.html", ""),
+        "drivers_intel" => ("https://www.intel.com/content/www/us/en/download-center/home.html", ""),
         _ => return None,
     })
 }
@@ -66,6 +72,32 @@ pub fn open(file: &str, args: &str) -> Result<(), String> {
             format!("Could not start: {file} (code {})", r as isize),
         ))
     }
+}
+
+/// Start a program with administrator rights: Windows shows its usual prompt
+/// (unless RigCheck already runs as admin). Returns the process handle, or None
+/// if the user said no. The window is hidden.
+#[cfg(windows)]
+pub fn run_elevated(file: &str, args: &str) -> Option<windows_sys::Win32::Foundation::HANDLE> {
+    use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+    let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    // SAFETY: simple query of the current token.
+    let admin = unsafe { IsUserAnAdmin() } != 0;
+    let (verb, f, a) = (wide(if admin { "open" } else { "runas" }), wide(file), wide(args));
+    // SAFETY: zeroed struct with cbSize set; strings live until the call returns.
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = f.as_ptr();
+    info.lpParameters = a.as_ptr();
+    info.nShow = SW_HIDE;
+    // SAFETY: info is fully initialised above.
+    if unsafe { ShellExecuteExW(&mut info) } == 0 || info.hProcess.is_null() {
+        return None;
+    }
+    Some(info.hProcess)
 }
 
 #[cfg(not(windows))]
