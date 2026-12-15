@@ -175,7 +175,7 @@ function renderBoard(warns) {
     node.append(pad, el("span", "n", s.area[a]), r);
     node.addEventListener("click", () => {
       state.checkFilter = bad.length ? "warn" : "all";
-      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
+      for (const x of document.querySelectorAll(".seg-btn[data-filter]")) x.classList.toggle("active", x.dataset.filter === state.checkFilter);
       renderChecks();
       $("checks-summary").scrollIntoView({ behavior: "smooth", block: "start" });
     });
@@ -1306,10 +1306,10 @@ async function init() {
   for (const b of document.querySelectorAll("[data-open]"))
     b.addEventListener("click", () => invoke("open_windows", { page: b.dataset.open, lang }).catch(fail));
   for (const b of document.querySelectorAll(".lang-btn")) b.addEventListener("click", () => setLang(b.dataset.lang));
-  for (const b of document.querySelectorAll(".seg-btn"))
+  for (const b of document.querySelectorAll(".seg-btn[data-filter]"))
     b.addEventListener("click", () => {
       state.checkFilter = b.dataset.filter;
-      for (const x of document.querySelectorAll(".seg-btn")) x.classList.toggle("active", x === b);
+      for (const x of document.querySelectorAll(".seg-btn[data-filter]")) x.classList.toggle("active", x === b);
       renderChecks();
     });
 

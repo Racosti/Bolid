@@ -139,6 +139,17 @@ pub fn build(s: State, installed: &[String], board: &str) -> CheckResult {
     }
 }
 
+/// TPM version from the IDs of each TPM device (upper case): 2 if any lists MSFT0101, 0 if there is none.
+pub fn tpm_version(devices: &[Vec<String>]) -> u8 {
+    if devices.iter().flatten().any(|id| id.contains("MSFT0101")) {
+        2
+    } else if devices.is_empty() {
+        0
+    } else {
+        1
+    }
+}
+
 #[cfg(windows)]
 pub fn check() -> CheckResult {
     let installed: Vec<String> = crate::games::list_basic().into_iter().map(|g| g.name).collect();
@@ -168,18 +179,30 @@ pub fn read() -> State {
     struct Dev {
         #[serde(rename = "PNPDeviceID")]
         pnp_device_id: Option<String>,
+        #[serde(rename = "HardwareID")]
+        hardware_id: Option<Vec<String>>,
+        #[serde(rename = "CompatibleID")]
+        compatible_id: Option<Vec<String>>,
     }
     if let Ok(con) = super::wmi() {
-        // The TPM device: ACPI\MSFT0101 is TPM 2.0, PNP0C31 is TPM 1.2. Readable without admin.
-        if let Ok(devs) = con.raw_query::<Dev>("SELECT PNPDeviceID FROM Win32_PnPEntity WHERE Service = 'TPM'") {
-            let ids: Vec<String> = devs.into_iter().filter_map(|d| d.pnp_device_id).map(|d| d.to_uppercase()).collect();
-            s.tpm = Some(if ids.iter().any(|d| d.contains("MSFT0101")) {
-                2
-            } else if ids.is_empty() {
-                0
-            } else {
-                1
-            });
+        // The TPM device. Readable without admin. A TPM 2.0 lists MSFT0101 among its IDs, but a
+        // discrete chip has its vendor's own ID first (e.g. ACPI\STM0125) and MSFT0101 only as a
+        // compatible ID, so look at all of them. PNP0C31 is TPM 1.2.
+        if let Ok(devs) =
+            con.raw_query::<Dev>("SELECT PNPDeviceID, HardwareID, CompatibleID FROM Win32_PnPEntity WHERE Service = 'TPM'")
+        {
+            let ids: Vec<Vec<String>> = devs
+                .into_iter()
+                .map(|d| {
+                    d.pnp_device_id
+                        .into_iter()
+                        .chain(d.hardware_id.unwrap_or_default())
+                        .chain(d.compatible_id.unwrap_or_default())
+                        .map(|x| x.to_uppercase())
+                        .collect()
+                })
+                .collect();
+            s.tpm = Some(tpm_version(&ids));
         }
     }
     #[derive(serde::Deserialize)]
@@ -219,5 +242,15 @@ mod tests {
         assert!(r.recommendation.contains("Del"));
         assert_eq!(build(bad, &["Counter-Strike 2".into()], "").status, Status::Info);
         assert_eq!(status(&State::default(), true), Status::Unknown);
+    }
+
+    #[test]
+    fn tpm_ids() {
+        let v = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // A discrete STMicro TPM 2.0: vendor ID first, MSFT0101 only as a compatible ID.
+        assert_eq!(tpm_version(&[v(&["ACPI\\STM0125\\2&DABA3FF&0", "ACPI\\VEN_STM&DEV_0125", "ACPI\\MSFT0101", "MSFT0101"])]), 2);
+        assert_eq!(tpm_version(&[v(&["ACPI\\MSFT0101\\1"])]), 2);
+        assert_eq!(tpm_version(&[v(&["ACPI\\PNP0C31\\1", "*PNP0C31"])]), 1);
+        assert_eq!(tpm_version(&[]), 0);
     }
 }
