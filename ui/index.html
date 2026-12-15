@@ -13,7 +13,7 @@
       <div class="brand" data-tauri-drag-region>
         <span class="logo" aria-hidden="true"></span>
         <span data-tauri-drag-region>RigCheck</span>
-        <span class="ver" data-tauri-drag-region>0.4</span>
+        <span class="ver" data-tauri-drag-region>0.5</span>
       </div>
       <div class="winctl">
         <button id="win-min" class="wbtn" data-i18n-title="winMin"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
@@ -29,10 +29,12 @@
         <div data-area="network"><span class="led"></span><span data-i18n="ledNetwork"></span></div>
       </div>
       <button class="nav" data-page="home"><i class="dot" id="dot-home"></i><span data-i18n="navHome"></span><b class="count" id="nav-checks"></b></button>
+      <button class="nav" data-page="games"><i class="dot" id="dot-games"></i><span data-i18n="navGames"></span><b class="count" id="nav-games"></b></button>
       <button class="nav" data-page="clean"><i class="dot" id="dot-clean"></i><span data-i18n="navClean"></span><b class="count" id="nav-clean"></b></button>
       <button class="nav" data-page="startup"><i class="dot" id="dot-startup"></i><span data-i18n="navStartup"></span><b class="count muted" id="nav-startup"></b></button>
       <button class="nav" data-page="programs"><i class="dot" id="dot-apps"></i><span data-i18n="navPrograms"></span></button>
       <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
+      <button class="nav" data-page="crashes"><i class="dot" id="dot-crashes"></i><span data-i18n="navCrashes"></span><b class="count" id="nav-crashes"></b></button>
       <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
       <div class="side-foot">
         <div class="lang" role="group" aria-label="Language">
@@ -49,7 +51,10 @@
       <section class="page scrolling" id="page-home">
         <header class="page-head">
           <div><h1 class="headline" id="headline">…</h1><p class="sub" data-i18n="tagline"></p></div>
-          <button id="rescan" class="secondary" data-i18n="rescan"></button>
+          <div class="head-actions">
+            <button id="report-btn" class="secondary" data-i18n="reportBtn"></button>
+            <button id="rescan" class="secondary" data-i18n="rescan"></button>
+          </div>
         </header>
         <p class="notice" data-i18n-html="notice"></p>
         <div class="card post">
@@ -68,7 +73,10 @@
           <div class="card tool">
             <h2 data-i18n="netTitle"></h2>
             <p class="sub small" data-i18n="netHint"></p>
-            <button id="net-btn" class="small" data-i18n="netRun"></button>
+            <div class="btn-row">
+              <button id="net-btn" class="small" data-i18n="netRun"></button>
+              <button id="load-btn" class="small secondary" data-i18n="loadRun"></button>
+            </div>
           </div>
           <div class="card tool">
             <h2 data-i18n="widgetTitle"></h2>
@@ -92,6 +100,21 @@
             <tbody id="net-rows"></tbody>
           </table>
         </div>
+        <div class="card" id="load-result" hidden>
+          <div class="card-title"><h2 data-i18n="loadTitle"></h2><span class="grade" id="load-grade"></span></div>
+          <p id="load-verdict"></p>
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="loadPhase"></th>
+                <th data-i18n="netAvg"></th>
+                <th data-i18n="netLoss"></th>
+                <th data-i18n="loadSpeed"></th>
+              </tr>
+            </thead>
+            <tbody id="load-rows"></tbody>
+          </table>
+        </div>
         <div class="card" id="home-changes" hidden>
           <div class="card-title"><h2 data-i18n="changesTitle"></h2><button id="home-undo-all" class="secondary small" data-i18n="undoAll"></button></div>
           <ul class="rows" id="home-changes-list"></ul>
@@ -104,6 +127,27 @@
           </div>
         </div>
         <div class="results" id="results"></div>
+      </section>
+
+      <!-- Games: installed games, graphics card per game, drive, smoothness measurement -->
+      <section class="page" id="page-games" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navGames"></h1><p class="sub" id="games-summary"></p></div>
+          <button id="games-scan" class="secondary" data-i18n="scanAgain"></button>
+        </header>
+        <div class="card perf" id="perf-card">
+          <div class="card-title">
+            <div><h2 data-i18n="perfTitle"></h2><p class="sub small" data-i18n="perfHint"></p></div>
+            <button id="perf-btn" data-i18n="perfRun"></button>
+          </div>
+          <div class="perf-body" id="perf-body" hidden>
+            <div class="readouts" id="perf-readouts"></div>
+            <ul class="perf-notes" id="perf-notes"></ul>
+            <p class="sub small" id="perf-compare"></p>
+          </div>
+        </div>
+        <ul class="rows scroll" id="games-list"></ul>
+        <footer class="page-foot"><span data-i18n="gamesFoot"></span></footer>
       </section>
 
       <!-- Cleaner -->
@@ -172,6 +216,16 @@
             <ul class="rows plain" id="disk-files"></ul>
           </div>
         </div>
+      </section>
+
+      <!-- Crashes: what Windows logged about crashes and hardware errors -->
+      <section class="page" id="page-crashes" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navCrashes"></h1><p class="sub" data-i18n="crashesSub"></p></div>
+          <button id="crashes-scan" data-i18n="crashesScan"></button>
+        </header>
+        <div class="card hints" id="crash-hints" hidden><ul id="crash-hint-list"></ul></div>
+        <ul class="rows scroll" id="crash-list"></ul>
       </section>
 
       <!-- History -->
