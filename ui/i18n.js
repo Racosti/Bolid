@@ -2,6 +2,10 @@
 // eslint-disable-next-line no-unused-vars
 const UI = {
   pl: {
+    winMin: "Minimalizuj",
+    winMax: "Maksymalizuj",
+    winRestore: "Przywróć",
+    winClose: "Zamknij",
     uninstallStarted: "Deinstalator został uruchomiony. Gdy skończy, kliknij „Szukaj resztek”, a RigCheck znajdzie foldery i wpisy w rejestrze, które zostały.",
     leftoverBar: "Po odinstalowaniu możesz usunąć resztki programu:",
     leftoverFind: (n) => `Szukaj resztek: ${n}`,
@@ -149,6 +153,10 @@ const UI = {
     done: "Gotowe.",
   },
   en: {
+    winMin: "Minimize",
+    winMax: "Maximize",
+    winRestore: "Restore",
+    winClose: "Close",
     uninstallStarted: "The uninstaller has started. When it's done, click \"Find leftovers\" and RigCheck finds the folders and registry entries that were left behind.",
     leftoverBar: "After uninstalling you can remove what the program left behind:",
     leftoverFind: (n) => `Find leftovers: ${n}`,
