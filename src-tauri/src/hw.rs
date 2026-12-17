@@ -3,7 +3,7 @@
 //!
 //! Honest limits: GPU temperature comes from `nvidia-smi` (installed with the
 //! NVIDIA driver). AMD/Intel GPU and most CPU temperatures need a kernel driver,
-//! which RigCheck never installs, so those show "—".
+//! which Bolid never installs, so those show "—".
 
 use serde::Serialize;
 use std::sync::{mpsc, Mutex, OnceLock};
@@ -87,7 +87,7 @@ fn read(st: &mut State) -> HwStats {
             out.gpu_pct = g.usage();
         }
     }
-    // sysinfo only counts RigCheck's own GPU memory, so the system-wide
+    // sysinfo only counts Bolid's own GPU memory, so the system-wide
     // counters are used instead. Integrated graphics have (almost) no
     // dedicated memory and use shared RAM, so that is shown for them.
     out.vram_used_gb = st.gpu_mem.as_ref().and_then(|q| q.read()).map(|(dedicated, shared)| {

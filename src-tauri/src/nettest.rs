@@ -397,8 +397,8 @@ pub fn run_loaded() -> Result<LoadedTest, String> {
     let (down_rtts, down_bytes, down_secs) = run_phase(false);
     if down_bytes == 0 {
         return Err(t(
-            "Nie udało się pobrać danych testowych z speed.cloudflare.com (brak internetu albo zapora blokuje RigCheck).",
-            "Could not download test data from speed.cloudflare.com (no internet, or a firewall blocks RigCheck).",
+            "Nie udało się pobrać danych testowych z speed.cloudflare.com (brak internetu albo zapora blokuje Bolida).",
+            "Could not download test data from speed.cloudflare.com (no internet, or a firewall blocks Bolid).",
         ));
     }
     let (up_rtts, up_bytes, up_secs) = run_phase(true);

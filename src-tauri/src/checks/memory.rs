@@ -170,8 +170,8 @@ pub fn check() -> CheckResult {
         found,
         recommendation: rec.join(" "),
         details: t(
-            "Nowa pamięć RAM domyślnie startuje wolniej, niż pozwala jej specyfikacja. Szybszy profil włącza się w BIOS, a RigCheck nigdy nie zmienia BIOS-u sam.",
-            "New RAM starts slower than its rated speed by default. The faster profile is enabled in BIOS, and RigCheck never changes BIOS settings itself.",
+            "Nowa pamięć RAM domyślnie startuje wolniej, niż pozwala jej specyfikacja. Szybszy profil włącza się w BIOS, a Bolid nigdy nie zmienia BIOS-u sam.",
+            "New RAM starts slower than its rated speed by default. The faster profile is enabled in BIOS, and Bolid never changes BIOS settings itself.",
         ),
         items,
     }

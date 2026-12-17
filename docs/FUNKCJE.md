@@ -1,8 +1,8 @@
-# Co RigCheck może robić
+# Co Bolid może robić
 
 Lista oparta na tym, co robią podobne programy (Razer Cortex, Hone, Process Lasso,
 GameShift) i na poradnikach z 2026 roku. Podzielona uczciwie: co realnie pomaga, co
-jest tylko diagnozą, a czego RigCheck nie będzie robić.
+jest tylko diagnozą, a czego Bolid nie będzie robić.
 
 Legenda: ✅ jest w aplikacji · 🔜 planowane
 
@@ -10,7 +10,7 @@ Legenda: ✅ jest w aplikacji · 🔜 planowane
 
 | Funkcja | Status | Ile daje | Ryzyko |
 |---|---|---|---|
-| Wykrycie RAM bez XMP/EXPO | ✅ wykrywa | Często 5–15% FPS w grach zależnych od CPU | Brak (RigCheck tylko informuje, zmiana w BIOS robi użytkownik) |
+| Wykrycie RAM bez XMP/EXPO | ✅ wykrywa | Często 5–15% FPS w grach zależnych od CPU | Brak (Bolid tylko informuje, zmiana w BIOS robi użytkownik) |
 | Wykrycie pamięci jednokanałowej | ✅ wykrywa | Duże różnice na zintegrowanej grafice | Brak |
 | Monitor na 60 Hz zamiast 144 Hz | ✅ wykrywa | Ogromna różnica w płynności | Brak |
 | Tryb gry (Game Mode) | ✅ sprawdza i włącza | Mniej przycięć przez aktualizacje w tle | Niskie |
@@ -27,7 +27,7 @@ Legenda: ✅ jest w aplikacji · 🔜 planowane
 
 ## 1a. Funkcje w stylu ExitLag (wersja 0.3)
 
-Programy takie jak ExitLag łączą optymalizację sieci i „boost FPS”. RigCheck robi własne, uczciwe wersje tego, co da się zrobić bez sterowników i bez cudzych serwerów:
+Programy takie jak ExitLag łączą optymalizację sieci i „boost FPS”. Bolid robi własne, uczciwe wersje tego, co da się zrobić bez sterowników i bez cudzych serwerów:
 
 | Funkcja | Status | Ile daje | Ryzyko |
 |---|---|---|---|
@@ -38,7 +38,7 @@ Programy takie jak ExitLag łączą optymalizację sieci i „boost FPS”. RigC
 | Zajęta RAM i największe programy | ✅ wykrywa | Mniej przycięć, gdy RAM się kończy | Brak |
 | Widget z temperaturami i użyciem sprzętu | ✅ | Widać throttling i wąskie gardła w trakcie gry | Brak |
 
-Czego z ExitLag RigCheck **nie** robi i dlaczego:
+Czego z ExitLag Bolid **nie** robi i dlaczego:
 
 | Pomysł | Dlaczego nie |
 |---|---|
@@ -61,7 +61,7 @@ Na podstawie modułów CCleanera (Health Check, Custom Clean, Uninstall, Startup
 | Lista programów i deinstalator | ✅ uruchamia deinstalator programu | Miejsce na dysku | Decyzja użytkownika |
 | Analiza dysku (największe foldery i pliki) | ✅ tylko pokazuje | Widać, co zajmuje miejsce | Brak |
 
-Czego z CCleanera RigCheck nie robi: **czyszczenia rejestru** (Microsoft go nie wspiera, brak zysku wydajności, ryzyko uszkodzeń), **„aktualizatora sterowników”** (sterowniki tylko od producenta), **bezpiecznego wymazywania dysków** i **usuwania punktów przywracania**.
+Czego z CCleanera Bolid nie robi: **czyszczenia rejestru** (Microsoft go nie wspiera, brak zysku wydajności, ryzyko uszkodzeń), **„aktualizatora sterowników”** (sterowniki tylko od producenta), **bezpiecznego wymazywania dysków** i **usuwania punktów przywracania**.
 
 ## 2. Pomysły na kolejne wersje
 
@@ -82,7 +82,7 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 - Wolne miejsce na dysku i czy gra jest na SSD.
 - Integralność pamięci (VBS/HVCI): pokazujemy kompromis, decyzja należy do użytkownika.
 
-## 4. Czego RigCheck nie będzie robić
+## 4. Czego Bolid nie będzie robić
 
 | Pomysł | Dlaczego nie |
 |---|---|

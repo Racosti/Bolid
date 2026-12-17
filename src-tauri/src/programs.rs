@@ -1,6 +1,6 @@
 //! Installed programs, biggest first, with their own uninstaller.
 //!
-//! RigCheck never removes files itself: "Uninstall" starts the program's own
+//! Bolid never removes files itself: "Uninstall" starts the program's own
 //! uninstaller (the same one Windows Settings uses), which asks its own questions.
 //! The command is looked up again in the registry at click time; the UI only
 //! sends an id, never a command.
@@ -21,7 +21,7 @@ pub struct Program {
     pub can_uninstall: bool,
 }
 
-/// What RigCheck remembers about a program when its uninstaller is started,
+/// What Bolid remembers about a program when its uninstaller is started,
 /// so it can look for leftovers once the program is gone.
 #[derive(Debug, Clone)]
 pub struct Snapshot {

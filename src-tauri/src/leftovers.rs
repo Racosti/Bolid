@@ -268,8 +268,8 @@ mod win {
                         can_remove: false,
                         default_on: false,
                         note: t(
-                            "Wspólne dla wszystkich użytkowników: usunięcie wymaga uprawnień administratora, więc RigCheck tylko to pokazuje.",
-                            "Shared by all users: removing it needs admin rights, so RigCheck only shows it.",
+                            "Wspólne dla wszystkich użytkowników: usunięcie wymaga uprawnień administratora, więc Bolid tylko to pokazuje.",
+                            "Shared by all users: removing it needs admin rights, so Bolid only shows it.",
                         ),
                     });
                 }
@@ -348,8 +348,8 @@ mod win {
 fn snapshot_gone(id: &str) -> Result<crate::programs::Snapshot, String> {
     let snap = crate::programs::snapshot(id).ok_or_else(|| {
         t(
-            "Najpierw odinstaluj program przyciskiem „Odinstaluj…” w RigCheck.",
-            "First uninstall the program with RigCheck's \"Uninstall…\" button.",
+            "Najpierw odinstaluj program przyciskiem „Odinstaluj…” w Bolidzie.",
+            "First uninstall the program with Bolid's \"Uninstall…\" button.",
         )
     })?;
     if crate::programs::is_installed(id) {

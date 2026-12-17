@@ -1,4 +1,4 @@
-// Small always-on-top hardware monitor. Reads values from RigCheck itself,
+// Small always-on-top hardware monitor. Reads values from Bolid itself,
 // nothing leaves the computer.
 const { invoke } = window.__TAURI__.core;
 

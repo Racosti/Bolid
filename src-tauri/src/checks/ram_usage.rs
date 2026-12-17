@@ -75,8 +75,8 @@ pub fn check() -> CheckResult {
             _ => super::nothing_to_change(),
         },
         details: t(
-            "Gdy RAM się kończy, Windows przenosi dane na dysk i gra zaczyna się przycinać. Programy typu „czyszczenie RAM” tylko przenoszą dane na dysk i zwykle pogarszają sprawę, dlatego RigCheck ich nie udaje. Pomaga zamknięcie zbędnych programów.",
-            "When RAM runs out, Windows moves data to disk and the game starts to stutter. \"RAM cleaner\" tools just push data to disk and usually make it worse, so RigCheck doesn't pretend to do that. Closing unneeded apps is what helps.",
+            "Gdy RAM się kończy, Windows przenosi dane na dysk i gra zaczyna się przycinać. Programy typu „czyszczenie RAM” tylko przenoszą dane na dysk i zwykle pogarszają sprawę, dlatego Bolid ich nie udaje. Pomaga zamknięcie zbędnych programów.",
+            "When RAM runs out, Windows moves data to disk and the game starts to stutter. \"RAM cleaner\" tools just push data to disk and usually make it worse, so Bolid doesn't pretend to do that. Closing unneeded apps is what helps.",
         ),
         items: apps
             .into_iter()

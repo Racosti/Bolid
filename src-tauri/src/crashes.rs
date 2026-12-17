@@ -202,8 +202,8 @@ pub fn hints(events: &[Crash]) -> Vec<String> {
         ));
     }
     out.push(t(
-        "To możliwe przyczyny, nie pewniki: RigCheck czyta tylko to, co zapisał Windows.",
-        "These are likely causes, not certainties: RigCheck only reads what Windows logged.",
+        "To możliwe przyczyny, nie pewniki: Bolid czyta tylko to, co zapisał Windows.",
+        "These are likely causes, not certainties: Bolid only reads what Windows logged.",
     ));
     out
 }

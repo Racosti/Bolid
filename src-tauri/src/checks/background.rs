@@ -88,8 +88,8 @@ pub fn check() -> CheckResult {
             )
         },
         details: t(
-            "RigCheck nie zamyka niczego bez Twojej zgody. Po kliknięciu „Napraw” programy dostają zwykłą prośbę o zamknięcie (jak po kliknięciu X), a cofnięcie uruchamia je ponownie. Przeglądarek, procesów systemowych i programów używanych w trakcie gry (Discord, Steam) nie rusza.",
-            "RigCheck never closes anything without your OK. After \"Fix\" the apps get a normal close request (like clicking X), and undo starts them again. Browsers, system processes and apps used while gaming (Discord, Steam) are left alone.",
+            "Bolid nie zamyka niczego bez Twojej zgody. Po kliknięciu „Napraw” programy dostają zwykłą prośbę o zamknięcie (jak po kliknięciu X), a cofnięcie uruchamia je ponownie. Przeglądarek, procesów systemowych i programów używanych w trakcie gry (Discord, Steam) nie rusza.",
+            "Bolid never closes anything without your OK. After \"Fix\" the apps get a normal close request (like clicking X), and undo starts them again. Browsers, system processes and apps used while gaming (Discord, Steam) are left alone.",
         ),
         items: apps.into_iter().map(|(n, m)| format!("{n} – {} MB", m / (1024 * 1024))).collect(),
     }

@@ -28,12 +28,12 @@ pub fn check() -> CheckResult {
         category: CAT,
         fixable: false,
         fix: None,
-        // Deliberately "info": RigCheck never pushes people to lower security.
+        // Deliberately "info": Bolid never pushes people to lower security.
         status: Status::Info,
         found: if enabled { t("Włączona", "On") } else { t("Wyłączona", "Off") },
         recommendation: t(
-            "RigCheck nie zaleca wyłączania. To Twoja decyzja: bezpieczeństwo kontra kilka procent wydajności.",
-            "RigCheck does not recommend turning it off. It is your call: security versus a few percent of performance.",
+            "Bolid nie zaleca wyłączania. To Twoja decyzja: bezpieczeństwo kontra kilka procent wydajności.",
+            "Bolid does not recommend turning it off. It is your call: security versus a few percent of performance.",
         ),
         details: t(
             "Ta funkcja chroni Windows przed złośliwymi sterownikami. W niektórych grach kosztuje kilka procent FPS. Niektóre gry z anti-cheatem wymagają, by była włączona.",

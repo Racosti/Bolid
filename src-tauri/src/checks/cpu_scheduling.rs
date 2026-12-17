@@ -69,8 +69,8 @@ pub fn build_x3d(cpu: &str, s: &X3dState) -> CheckResult {
             problems.join(" ")
         },
         details: t(
-            "W tym procesorze tylko połowa rdzeni ma dodatkową pamięć 3D V-Cache, która daje wyższe FPS. Gdy gra trafi na drugą połowę, FPS potrafi spaść o kilkanaście procent. RigCheck nie wyłącza nagrywania w tle ani nie zmienia planu zasilania na tym procesorze, bo to psuje parkowanie.",
-            "On this processor only half of the cores have the extra 3D V-Cache that gives higher FPS. When a game lands on the other half, FPS can drop by 10-20%. RigCheck does not turn off background recording or change the power plan on this CPU, because that breaks core parking.",
+            "W tym procesorze tylko połowa rdzeni ma dodatkową pamięć 3D V-Cache, która daje wyższe FPS. Gdy gra trafi na drugą połowę, FPS potrafi spaść o kilkanaście procent. Bolid nie wyłącza nagrywania w tle ani nie zmienia planu zasilania na tym procesorze, bo to psuje parkowanie.",
+            "On this processor only half of the cores have the extra 3D V-Cache that gives higher FPS. When a game lands on the other half, FPS can drop by 10-20%. Bolid does not turn off background recording or change the power plan on this CPU, because that breaks core parking.",
         ),
         items: problems,
     }

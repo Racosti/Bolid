@@ -1,5 +1,5 @@
 //! Disk space: drives, which of your folders are biggest, and your largest
-//! files. Read-only: RigCheck only shows them and can open their folder in
+//! files. Read-only: Bolid only shows them and can open their folder in
 //! Explorer, where you decide what to delete.
 
 use crate::i18n::t;
@@ -188,7 +188,7 @@ mod tests {
 
     #[test]
     fn finds_big_folders_and_files() {
-        let d = std::env::temp_dir().join(format!("rigcheck-disk-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("bolid-disk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("Videos/sub")).unwrap();
         std::fs::create_dir_all(d.join("AppData")).unwrap();

@@ -8,7 +8,7 @@
 //! - Files in use are skipped, never forced. Links and junctions are never followed.
 //! - Temp folders: only files older than 24 hours, so running installers keep theirs.
 //! - Deleted cache files cannot be brought back; the UI says so before cleaning.
-//!   Every clean is written to RigCheck's log.
+//!   Every clean is written to Bolid's log.
 
 use crate::i18n::t;
 use serde::Serialize;
@@ -465,7 +465,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rigcheck-test-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("bolid-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn missing_folder_is_fine() {
-        let d = std::env::temp_dir().join("rigcheck-does-not-exist-xyz");
+        let d = std::env::temp_dir().join("bolid-does-not-exist-xyz");
         assert_eq!(measure(std::slice::from_ref(&d), Duration::ZERO), (0, 0));
         assert_eq!(clean_dirs(&[d], Duration::ZERO), Report::default());
     }

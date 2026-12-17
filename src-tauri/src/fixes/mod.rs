@@ -1,4 +1,4 @@
-//! Fixes: every change RigCheck makes is
+//! Fixes: every change Bolid makes is
 //! 1. shown to the user first (`FixPreview`),
 //! 2. recorded with the previous value before anything is written (`Change`),
 //! 3. revertable one by one or all at once.
@@ -24,7 +24,7 @@ pub struct FixPreview {
     pub after: String,
     /// Anything the user should know: when it takes effect, side effects.
     pub note: String,
-    /// Windows will ask for administrator permission; RigCheck makes a system
+    /// Windows will ask for administrator permission; Bolid makes a system
     /// restore point first.
     pub admin: bool,
     /// Off by default in "Fix everything": a personal preference, not a problem.
@@ -47,7 +47,7 @@ pub enum Undo {
     Mouse { values: [i32; 3] },
     /// Put a process's CPU priority back, if that process is still running.
     Priority { pid: u32, exe: String, previous: u32 },
-    /// Start a program again that RigCheck closed for game optimization,
+    /// Start a program again that Bolid closed for game optimization,
     /// with the arguments it was running with (e.g. "start minimized").
     Relaunch {
         exe: String,
@@ -86,7 +86,7 @@ const ADMIN_FIXES: &[&str] = &["gpu_scheduling"];
 /// Fixes left unticked in "Fix everything": personal preference, not a problem.
 const OPTIONAL_FIXES: &[&str] = &["mouse_acceleration"];
 
-/// What the fix for a check would do, or None if RigCheck can't fix it itself.
+/// What the fix for a check would do, or None if Bolid can't fix it itself.
 pub fn preview(r: &CheckResult) -> Option<FixPreview> {
     if !r.fixable {
         return None;
@@ -132,8 +132,8 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
         "gpu_scheduling" => (
             t("Włączone (po ponownym uruchomieniu komputera)", "On (after restarting the PC)"),
             t(
-                "Windows zapyta o zgodę administratora. Przed zmianą RigCheck utworzy punkt przywracania systemu (jeśli ochrona systemu jest włączona). Zmiana zadziała po ponownym uruchomieniu komputera.",
-                "Windows will ask for administrator permission. Before the change RigCheck creates a system restore point (if System Protection is on). Takes effect after restarting the PC.",
+                "Windows zapyta o zgodę administratora. Przed zmianą Bolid utworzy punkt przywracania systemu (jeśli ochrona systemu jest włączona). Zmiana zadziała po ponownym uruchomieniu komputera.",
+                "Windows will ask for administrator permission. Before the change Bolid creates a system restore point (if System Protection is on). Takes effect after restarting the PC.",
             ),
         ),
         "display" => (
@@ -159,8 +159,8 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
                 format!("Closed while you play: {}", names(crate::checks::network::bandwidth_apps_running())),
             ),
             t(
-                "Synchronizacja i torrenty wznowią się po cofnięciu zmiany (RigCheck uruchomi te programy ponownie). Wi-Fi nie da się zamienić na kabel programem.",
-                "Sync and torrents resume when you undo the change (RigCheck starts these apps again). Software can't turn Wi-Fi into a cable.",
+                "Synchronizacja i torrenty wznowią się po cofnięciu zmiany (Bolid uruchomi te programy ponownie). Wi-Fi nie da się zamienić na kabel programem.",
+                "Sync and torrents resume when you undo the change (Bolid starts these apps again). Software can't turn Wi-Fi into a cable.",
             ),
         ),
         "startup_apps" => (
@@ -179,8 +179,8 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
                 "\"Balanced\" power plan and game capture on (Windows parks the cores again)",
             ),
             t(
-                "Sterownika chipsetu AMD RigCheck nie instaluje: jeśli go brakuje, pobierz go z amd.com.",
-                "RigCheck doesn't install the AMD chipset driver: if it's missing, get it from amd.com.",
+                "Sterownika chipsetu AMD Bolid nie instaluje: jeśli go brakuje, pobierz go z amd.com.",
+                "Bolid doesn't install the AMD chipset driver: if it's missing, get it from amd.com.",
             ),
         ),
         _ => return None,
@@ -337,7 +337,7 @@ pub(crate) fn is_applied(id: &str) -> bool {
     store::load().is_ok_and(|c| c.iter().any(|c| c.check_id == id))
 }
 
-/// Append a line to RigCheck's log file.
+/// Append a line to Bolid's log file.
 pub(crate) fn log(line: &str) {
     store::log(line)
 }
@@ -358,7 +358,17 @@ pub(crate) fn record_done(id: &str, title: String, before: String, after: String
     Ok(change)
 }
 
-/// Folder where RigCheck keeps backups (e.g. registry exports).
+/// Folder where Bolid keeps its data (%APPDATA%\Bolid).
+pub(crate) fn data_dir() -> std::path::PathBuf {
+    store::dir()
+}
+
+/// Move data left by the app's old name (RigCheck) into Bolid's folder.
+pub(crate) fn migrate_old_data() {
+    store::migrate_from_rigcheck()
+}
+
+/// Folder where Bolid keeps backups (e.g. registry exports).
 pub(crate) fn backup_dir() -> std::path::PathBuf {
     store::dir().join("backup")
 }

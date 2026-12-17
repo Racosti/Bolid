@@ -35,7 +35,7 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
-        // Needs admin: RigCheck asks Windows for permission and makes a restore point first.
+        // Needs admin: Bolid asks Windows for permission and makes a restore point first.
         fixable: status == Status::Warn,
         fix: None,
         status,

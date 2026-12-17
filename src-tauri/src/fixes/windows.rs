@@ -121,8 +121,8 @@ pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
             Ok(undo)
         }
         _ => Err(t(
-            "RigCheck nie umie tego naprawić.",
-            "RigCheck can't fix this.",
+            "Bolid nie umie tego naprawić.",
+            "Bolid can't fix this.",
         )),
     }
 }
@@ -209,7 +209,7 @@ fn hklm_dword(path: &str, name: &str) -> Option<u32> {
 pub fn set_hklm_dword(path: &str, name: &str, value: Option<u32>, restore_point: bool) -> Result<(), String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
-    // Only fixed paths and names from RigCheck's own code reach this script.
+    // Only fixed paths and names from Bolid's own code reach this script.
     let key = format!(r"HKLM\{path}");
     let reg = match value {
         Some(v) => format!(r#"reg add "{key}" /v "{name}" /t REG_DWORD /d {v} /f"#),
@@ -217,11 +217,11 @@ pub fn set_hklm_dword(path: &str, name: &str, value: Option<u32>, restore_point:
     };
     let mut body = String::from("@echo off\r\n");
     if restore_point {
-        body += "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Checkpoint-Computer -Description 'RigCheck' -RestorePointType MODIFY_SETTINGS\" >nul 2>&1\r\n";
+        body += "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Checkpoint-Computer -Description 'Bolid' -RestorePointType MODIFY_SETTINGS\" >nul 2>&1\r\n";
     }
     body += &reg;
     body += "\r\n";
-    let script = std::env::temp_dir().join(format!("rigcheck-admin-{}.cmd", std::process::id()));
+    let script = std::env::temp_dir().join(format!("bolid-admin-{}.cmd", std::process::id()));
     std::fs::write(&script, body).map_err(|e| e.to_string())?;
     let handle = crate::shell::run_elevated("cmd.exe", &format!("/c \"\"{}\"\"", script.display()));
     let Some(h) = handle else {

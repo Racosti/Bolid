@@ -101,8 +101,8 @@ fn plan(results: &[CheckResult], changes: &[Change]) -> Vec<BoostStep> {
             ),
             after: t("Zamknięte", "Closed"),
             note: t(
-                "Programy dostaną prośbę o zamknięcie, tak jak po kliknięciu X, więc zapytają o niezapisane pliki. Po wyłączeniu optymalizacji RigCheck uruchomi je ponownie.",
-                "Apps get a normal close request, like clicking X, so they will ask about unsaved files. When you switch optimization off, RigCheck starts them again.",
+                "Programy dostaną prośbę o zamknięcie, tak jak po kliknięciu X, więc zapytają o niezapisane pliki. Po wyłączeniu optymalizacji Bolid uruchomi je ponownie.",
+                "Apps get a normal close request, like clicking X, so they will ask about unsaved files. When you switch optimization off, Bolid starts them again.",
             ),
             default_on: true,
         });
@@ -117,8 +117,8 @@ fn plan(results: &[CheckResult], changes: &[Change]) -> Vec<BoostStep> {
             ),
             after: t("Zamknięte", "Closed"),
             note: t(
-                "Domyślnie odznaczone. Przeglądarka zamknie się bez pytania o otwarte karty, a niewysłane formularze przepadną. Po wyłączeniu optymalizacji RigCheck uruchomi ją ponownie, ale karty wrócą tylko, jeśli przeglądarka ma włączone przywracanie sesji.",
-                "Unticked by default. The browser closes without asking about open tabs, and unsent forms are lost. When you switch optimization off, RigCheck starts it again, but tabs only come back if the browser is set to restore the session.",
+                "Domyślnie odznaczone. Przeglądarka zamknie się bez pytania o otwarte karty, a niewysłane formularze przepadną. Po wyłączeniu optymalizacji Bolid uruchomi ją ponownie, ale karty wrócą tylko, jeśli przeglądarka ma włączone przywracanie sesji.",
+                "Unticked by default. The browser closes without asking about open tabs, and unsent forms are lost. When you switch optimization off, Bolid starts it again, but tabs only come back if the browser is set to restore the session.",
             ),
             default_on: false,
         });

@@ -1,5 +1,5 @@
 //! Priority of a running game. If a game from a known library folder (Steam,
-//! Epic, GOG, Xbox, Riot, Battle.net, EA, Ubisoft) is running, RigCheck can raise
+//! Epic, GOG, Xbox, Riot, Battle.net, EA, Ubisoft) is running, Bolid can raise
 //! its CPU priority to "High". It resets by itself when the game closes.
 
 use super::{t, Category, CheckResult, Status};
