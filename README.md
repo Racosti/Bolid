@@ -2,9 +2,9 @@
 
 *Dawniej RigCheck (formerly RigCheck).*
 
-### [⬇️ Pobierz Bolid dla Windows (instalator .exe)](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe)
+### [⬇️ Pobierz Bolid dla Windows (instalator .exe)](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)
 
-Wszystkie wersje: [Releases](https://github.com/Racosti/RigCheck/releases) · Windows 10/11
+Wszystkie wersje: [Releases](https://github.com/Racosti/Bolid/releases) · Windows 10/11
 
 Bolid sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
 prostym językiem, co warto poprawić.
@@ -82,13 +82,13 @@ Pełna lista pomysłów, z podziałem na to, co działa, a co jest mitem: [docs/
 
 ## Pobieranie (Windows 10/11)
 
-1. Kliknij **[Pobierz Bolid-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/RigCheck/releases/latest)**.
+1. Kliknij **[Pobierz Bolid-setup.exe](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/Bolid/releases/latest)**.
 2. Uruchom pobrany plik.
 3. Windows może pokazać „System Windows ochronił ten komputer”, bo instalator nie ma jeszcze płatnego podpisu. Kliknij **Więcej informacji → Uruchom mimo to**.
 
 Plik `.msi` to ta sama aplikacja, przydatna dla administratorów. Nowa wersja instalatora pojawia się w Releases sama po każdej zmianie w gałęzi `main` (można też ręcznie: **Actions → Release → Run workflow**).
 
-> **English:** [download Bolid-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe) (always the latest version) or browse the **Releases** page. Bolid is Windows-only.
+> **English:** [download Bolid-setup.exe](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe) (always the latest version) or browse the **Releases** page. Bolid is Windows-only.
 
 ## Dla programistów
 

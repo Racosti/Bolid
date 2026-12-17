@@ -1,6 +1,6 @@
 # Bolid – notes for contributors and AI assistants
 
-- Renamed from RigCheck to Bolid in v0.8 (owner, 2026-12-17: the old name was taken). The GitHub repo may still be called RigCheck. On first start `fixes::migrate_old_data` moves `%APPDATA%\RigCheck` to `%APPDATA%\Bolid` and repoints backup paths in changes.json; the new installer has a new identifier, so an old RigCheck install stays until the user removes it.
+- Renamed from RigCheck to Bolid in v0.8 (owner, 2026-12-17: the old name was taken). The GitHub repo is now Racosti/Bolid (renamed from RigCheck; GitHub redirects old links). On first start `fixes::migrate_old_data` moves `%APPDATA%\RigCheck` to `%APPDATA%\Bolid` and repoints backup paths in changes.json; the new installer has a new identifier, so an old RigCheck install stays until the user removes it.
 - Windows-only gaming PC checker. Rust + Tauri 2, plain HTML/JS UI in `ui/` (no bundler, uses `window.__TAURI__`).
 - UI is bilingual (Polish + English). Backend texts use `t("pl", "en")` from `src-tauri/src/i18n.rs`; fixed UI strings live in the `UI` object in `ui/i18n.js`. Language follows Windows (`sys-locale`) unless the user picks one. Code and comments are English.
 - One check per file in `src-tauri/src/checks/`. Windows code goes behind `#[cfg(windows)]` with a `#[cfg(not(windows))]` stub returning `CheckResult::unknown`.
