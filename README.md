@@ -1,13 +1,19 @@
 # Bolid
 
-*Dawniej RigCheck (formerly RigCheck).*
+**Sprawdź, co spowalnia gry na Twoim PC, i napraw to jednym kliknięciem. Za darmo, bez konta, bez telemetrii.**
+*Find what slows your games on Windows and fix it in one click. Free, open source, no account, no telemetry.*
 
 ### [⬇️ Pobierz Bolid dla Windows (instalator .exe)](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)
 
-Wszystkie wersje: [Releases](https://github.com/Racosti/Bolid/releases) · Windows 10/11
+Windows 10/11 · [Wszystkie wersje](https://github.com/Racosti/Bolid/releases) · [Strona projektu](https://dubak.tech/bolid/) · *Dawniej RigCheck (formerly RigCheck).*
+
+![Okno Bolida: 4 rzeczy hamują ten komputer, przycisk Napraw wszystko](docs/img/okno-pl.webp)
 
 Bolid sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
 prostym językiem, co warto poprawić.
+
+> ⭐ **Bolid Ci pomógł? Zostaw gwiazdkę.** To najprostszy sposób, żeby inni gracze go znaleźli.
+> *Did Bolid help? A star helps other gamers find it.*
 
 **Bolid nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia do „Historii zmian”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
 
@@ -16,6 +22,12 @@ Co Bolid umie naprawić sam: Tryb gry, nagrywanie w tle, optymalizacje gier w ok
 Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest na dole menu po lewej.
 
 > **English:** Bolid checks whether your Windows PC is ready for gaming and explains in plain words what to improve. It changes nothing without your OK: every fix shows a before/after preview, saves the old value and can be undone one by one or all at once. The app is available in Polish and English and follows your Windows language.
+
+<details><summary>English screenshot</summary>
+
+![Bolid window in English](docs/img/okno-en.webp)
+
+</details>
 
 ## Wygląd
 
@@ -101,3 +113,5 @@ npm run build    # zbuduj instalator
 ```
 
 Licencja: MIT.
+
+Jeśli Bolid oszczędził Ci trochę nerwów przed grą, [zostaw gwiazdkę](https://github.com/Racosti/Bolid) albo zgłoś pomysł w [Issues](https://github.com/Racosti/Bolid/issues).
