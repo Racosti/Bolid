@@ -1,5 +1,5 @@
 //! Known processor/board problems that can damage the CPU or crash games, and
-//! whether this PC's BIOS already has the fix. Read-only: RigCheck never
+//! whether this PC's BIOS already has the fix. Read-only: Bolid never
 //! updates the BIOS, it only says what to check on the maker's page.
 
 use super::{t, Category, CheckResult, Status};
@@ -36,8 +36,8 @@ pub fn build(c: &Cpu) -> CheckResult {
                     format!("Old microcode {}: risk of CPU damage", m.map(|m| format!("0x{m:X}")).unwrap_or_else(|| "?".into())),
                 );
                 rec = t(
-                    format!("Zaktualizuj BIOS płyty {} {} ze strony producenta do wersji z microcode 0x12B lub nowszym. RigCheck nie aktualizuje BIOS-u sam.", c.board_maker, c.board_model),
-                    format!("Update the BIOS of your {} {} board from the maker's site to a version with microcode 0x12B or newer. RigCheck does not update the BIOS itself.", c.board_maker, c.board_model),
+                    format!("Zaktualizuj BIOS płyty {} {} ze strony producenta do wersji z microcode 0x12B lub nowszym. Bolid nie aktualizuje BIOS-u sam.", c.board_maker, c.board_model),
+                    format!("Update the BIOS of your {} {} board from the maker's site to a version with microcode 0x12B or newer. Bolid does not update the BIOS itself.", c.board_maker, c.board_model),
                 );
             }
         }
@@ -70,8 +70,8 @@ pub fn build(c: &Cpu) -> CheckResult {
         found,
         recommendation: rec,
         details: t(
-            "RigCheck porównuje model procesora, microcode i wersję BIOS z krótką listą znanych, potwierdzonych przez producentów problemów (Intel 13/14 gen., Ryzen 9000 na ASRock, Ryzen 7000X3D). Aktualizację BIOS robisz sam, według instrukcji producenta płyty.",
-            "RigCheck compares the CPU model, microcode and BIOS version with a short list of known problems confirmed by the makers (Intel 13/14th gen, Ryzen 9000 on ASRock, Ryzen 7000X3D). You update the BIOS yourself, following the board maker's instructions.",
+            "Bolid porównuje model procesora, microcode i wersję BIOS z krótką listą znanych, potwierdzonych przez producentów problemów (Intel 13/14 gen., Ryzen 9000 na ASRock, Ryzen 7000X3D). Aktualizację BIOS robisz sam, według instrukcji producenta płyty.",
+            "Bolid compares the CPU model, microcode and BIOS version with a short list of known problems confirmed by the makers (Intel 13/14th gen, Ryzen 9000 on ASRock, Ryzen 7000X3D). You update the BIOS yourself, following the board maker's instructions.",
         ),
         items,
     }

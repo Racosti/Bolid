@@ -1,14 +1,14 @@
 //! Honest smoothness measurement of the running game, plus throttling.
 //!
 //! FPS and frame times come from Intel PresentMon (open source, MIT), bundled
-//! with RigCheck. It reads Windows' own frame events (ETW), so it needs
+//! with Bolid. It reads Windows' own frame events (ETW), so it needs
 //! administrator rights: Windows shows its usual prompt. If the user says no,
-//! RigCheck still measures throttling, which needs no admin:
+//! Bolid still measures throttling, which needs no admin:
 //! - CPU: Windows' "% Performance Limit" counter (below 100 = held back by
 //!   heat or power limits),
 //! - NVIDIA GPU: the reasons nvidia-smi reports for lower clocks.
 //!
-//! Results are saved to %APPDATA%\RigCheck\measurements.json so the user can
+//! Results are saved to %APPDATA%\Bolid\measurements.json so the user can
 //! compare with and without game optimization.
 
 use crate::i18n::t;
@@ -512,11 +512,7 @@ pub fn throttle_notes(th: &Throttle) -> Vec<String> {
 /* ---------- Saved results ---------- */
 
 fn file() -> std::path::PathBuf {
-    std::env::var_os("APPDATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("RigCheck")
-        .join("measurements.json")
+    crate::fixes::data_dir().join("measurements.json")
 }
 
 pub fn history() -> Vec<Measurement> {
@@ -551,11 +547,11 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
     let boost = crate::fixes::list().map(|c| c.iter().any(|c| c.boost)).unwrap_or(false);
     let mut notes = vec![];
 
-    let csv = std::env::temp_dir().join(format!("rigcheck-frames-{}.csv", crate::fixes::now()));
+    let csv = std::env::temp_dir().join(format!("bolid-frames-{}.csv", crate::fixes::now()));
     let _ = std::fs::remove_file(&csv);
     let started = match &presentmon {
         Some(pm) if pm.is_file() => platform::start_presentmon(pm, &exe, &csv),
-        _ => Err(t("Brak programu PresentMon w instalacji RigCheck.", "PresentMon is missing from the RigCheck install.")),
+        _ => Err(t("Brak programu PresentMon w instalacji Bolida.", "PresentMon is missing from the Bolid install.")),
     };
     if let Err(e) = &started {
         notes.push(e.clone());
@@ -695,10 +691,10 @@ mod platform {
     // SAFETY: a process handle can be waited on from any thread.
     unsafe impl Send for Proc {}
 
-    /// Start PresentMon for the game. Asks for admin rights (UAC) unless RigCheck already has them.
+    /// Start PresentMon for the game. Asks for admin rights (UAC) unless Bolid already has them.
     pub fn start_presentmon(pm: &Path, exe: &str, csv: &Path) -> Result<Proc, String> {
         let args = format!(
-            "--process_name \"{exe}\" --output_file \"{}\" --timed {} --terminate_after_timed --no_console_stats --stop_existing_session --session_name RigCheck_PresentMon",
+            "--process_name \"{exe}\" --output_file \"{}\" --timed {} --terminate_after_timed --no_console_stats --stop_existing_session --session_name Bolid_PresentMon",
             csv.display(),
             super::SECONDS
         );

@@ -61,13 +61,13 @@ pub struct CheckResult {
     pub id: &'static str,
     pub title: String,
     pub category: Category,
-    /// Set by the check when RigCheck can fix this itself (with preview and undo).
+    /// Set by the check when Bolid can fix this itself (with preview and undo).
     #[serde(skip)]
     pub fixable: bool,
     /// What the fix would change, shown to the user before anything happens.
     pub fix: Option<crate::fixes::FixPreview>,
     pub status: Status,
-    /// What RigCheck found on this PC.
+    /// What Bolid found on this PC.
     pub found: String,
     /// What we recommend, in plain words.
     pub recommendation: String,

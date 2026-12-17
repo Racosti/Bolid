@@ -160,7 +160,7 @@ main { overflow: hidden; position: relative; min-height: 0; }
 .bar > span.warn { background: var(--amber); }
 .bar > span.bad { background: var(--bad); }
 
-/* Main page (the original RigCheck screen) */
+/* Main page (the original Bolid screen) */
 .page.scrolling { overflow-y: auto; }
 .page.scrolling > * { flex: none; }
 .notice { margin: 0; color: var(--muted); border-left: 2px solid var(--green); padding: 1px 0 1px 12px; max-width: 90ch; text-wrap: pretty; }

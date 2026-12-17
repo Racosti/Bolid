@@ -1,37 +1,39 @@
-# RigCheck
+# Bolid
 
-### [⬇️ Pobierz RigCheck dla Windows (instalator .exe)](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe)
+*Dawniej RigCheck (formerly RigCheck).*
+
+### [⬇️ Pobierz Bolid dla Windows (instalator .exe)](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe)
 
 Wszystkie wersje: [Releases](https://github.com/Racosti/RigCheck/releases) · Windows 10/11
 
-RigCheck sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
+Bolid sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
 prostym językiem, co warto poprawić.
 
-**RigCheck nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia do „Historii zmian”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
+**Bolid nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia do „Historii zmian”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
 
-Co RigCheck umie naprawić sam: Tryb gry, nagrywanie w tle, optymalizacje gier w oknie, przyspieszenie myszy, plan zasilania, priorytet uruchomionej gry. Wszystko to są ustawienia Twojego konta, więc nie trzeba uprawnień administratora. Poprzednie wartości są zapisane w czytelnym pliku `%APPDATA%\RigCheck\changes.json`, a historia w `log.txt` obok.
+Co Bolid umie naprawić sam: Tryb gry, nagrywanie w tle, optymalizacje gier w oknie, przyspieszenie myszy, plan zasilania, priorytet uruchomionej gry. Wszystko to są ustawienia Twojego konta, więc nie trzeba uprawnień administratora. Poprzednie wartości są zapisane w czytelnym pliku `%APPDATA%\Bolid\changes.json`, a historia w `log.txt` obok.
 
 Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest na dole menu po lewej.
 
-> **English:** RigCheck checks whether your Windows PC is ready for gaming and explains in plain words what to improve. It changes nothing without your OK: every fix shows a before/after preview, saves the old value and can be undone one by one or all at once. The app is available in Polish and English and follows your Windows language.
+> **English:** Bolid checks whether your Windows PC is ready for gaming and explains in plain words what to improve. It changes nothing without your OK: every fix shows a before/after preview, saves the old value and can be undone one by one or all at once. The app is available in Polish and English and follows your Windows language.
 
 ## Wygląd
 
-Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Gry, Czyszczenie, Autostart, Programy, Dysk, Awarie, Historia zmian). Pierwsza strona to dotychczasowy ekran RigCheck: wszystkie sprawdzenia z przyciskami „Napraw…”, optymalizacja na czas gry, test połączenia, widget i lista zmian. Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
+Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Gry, Czyszczenie, Autostart, Programy, Dysk, Awarie, Historia zmian). Pierwsza strona to dotychczasowy ekran Bolida: wszystkie sprawdzenia z przyciskami „Napraw…”, optymalizacja na czas gry, test połączenia, widget i lista zmian. Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
 
 ## Porządki (w stylu CCleanera, wersja 0.4)
 
 - **Czyszczenie**: pliki tymczasowe (tylko starsze niż 24 h), raporty błędów i zrzuty awarii, pamięć podręczna Windows, pamięć podręczna przeglądarek (Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Firefox), Discorda i przeglądarki Steam, pamięć shaderów (domyślnie odznaczona) i Kosz (domyślnie odznaczony). Najpierw widzisz rozmiar każdej grupy, zaznaczasz, co usunąć, i potwierdzasz. Hasła, historia, ciasteczka i zakładki zostają. Pliki w użyciu są pomijane, a skróty/łącza do innych folderów nigdy nie są śledzone. Każde czyszczenie trafia do `log.txt`. Usuniętej pamięci podręcznej nie da się przywrócić, ale programy odtwarzają ją same, i aplikacja mówi to przed czyszczeniem.
 - **Autostart**: lista programów startujących z Windows (rejestr i folder Autostart) z przełącznikiem przy każdym. Wyłączenie działa dokładnie jak w Menedżerze zadań (program zostaje, tylko nie startuje), poprzednia wartość jest zapisana i zmianę cofniesz w Historii zmian. Programy „dla wszystkich użytkowników” wymagają administratora, więc są pokazane z odnośnikiem do Menedżera zadań.
-- **Programy**: zainstalowane programy z rozmiarem i datą, wyszukiwarka, sortowanie (największe, nazwa, najnowsze). „Odinstaluj…” uruchamia własny deinstalator programu, ten sam, którego używają Ustawienia Windows. Potem „Szukaj resztek” pokazuje foldery i klucze rejestru, które zostały po programie: zaznaczone foldery trafiają do Kosza, a klucze rejestru są najpierw zapisywane w kopii zapasowej (`%APPDATA%\RigCheck\backup`) i można je przywrócić w Historii zmian.
-- **Dysk**: zajętość każdego dysku i analiza Twojego folderu użytkownika: największe foldery i pliki ponad 100 MB z przyciskiem „Pokaż” w Eksploratorze. RigCheck niczego tu nie usuwa.
+- **Programy**: zainstalowane programy z rozmiarem i datą, wyszukiwarka, sortowanie (największe, nazwa, najnowsze). „Odinstaluj…” uruchamia własny deinstalator programu, ten sam, którego używają Ustawienia Windows. Potem „Szukaj resztek” pokazuje foldery i klucze rejestru, które zostały po programie: zaznaczone foldery trafiają do Kosza, a klucze rejestru są najpierw zapisywane w kopii zapasowej (`%APPDATA%\Bolid\backup`) i można je przywrócić w Historii zmian.
+- **Dysk**: zajętość każdego dysku i analiza Twojego folderu użytkownika: największe foldery i pliki ponad 100 MB z przyciskiem „Pokaż” w Eksploratorze. Bolid niczego tu nie usuwa.
 
-Czego RigCheck świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza komputera, a może coś zepsuć) i „czyszczenia RAM”.
+Czego Bolid świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza komputera, a może coś zepsuć) i „czyszczenia RAM”.
 
 ## Nowe w wersji 0.5 (z researchu forów)
 
 - **Gry**: lista gier ze Steam, Epic i GOG z dyskiem, na którym leżą (gry na HDD są oznaczone). W komputerze z dwiema kartami (np. laptop) przycisk „Mocna karta…” ustawia grze kartę o wysokiej wydajności, tak samo jak Ustawienia → System → Ekran → Grafika. Pokazuje, który plik .exe się zmieni, zapisuje poprzednie ustawienie i da się to cofnąć.
-- **Pomiar płynności gry**: 30 sekund pomiaru uruchomionej gry: średnie FPS, 1% low, najdłuższa klatka i przycięcia (Intel PresentMon, open source, dołączony do instalatora; Windows pyta o zgodę administratora, bo tylko admin może czytać dane o klatkach). Przy okazji sprawdza, czy procesor zwalnia (licznik Windows) i czy karta NVIDIA zwalnia z gorąca. Zmierz raz bez i raz z Optymalizacją na czas gry, a RigCheck uczciwie pokaże różnicę, także gdy jej nie ma.
+- **Pomiar płynności gry**: 30 sekund pomiaru uruchomionej gry: średnie FPS, 1% low, najdłuższa klatka i przycięcia (Intel PresentMon, open source, dołączony do instalatora; Windows pyta o zgodę administratora, bo tylko admin może czytać dane o klatkach). Przy okazji sprawdza, czy procesor zwalnia (licznik Windows) i czy karta NVIDIA zwalnia z gorąca. Zmierz raz bez i raz z Optymalizacją na czas gry, a Bolid uczciwie pokaże różnicę, także gdy jej nie ma.
 - **Awarie**: awarie gier, niebieskie ekrany, nagłe wyłączenia, resety sterownika karty i błędy sprzętu (WHEA) z ostatnich 30 dni, odczytane z dzienników Windows, z prostym wyjaśnieniem najczęstszej przyczyny. Tylko odczyt.
 - **Test pod obciążeniem** (przy teście połączenia): mierzy ping, gdy łącze jest zajęte pobieraniem i wysyłaniem (tzw. bufferbloat, czyli lagi „gdy ktoś ogląda Netflixa”), i daje ocenę A+–F z radą. Tylko po kliknięciu, zużywa do ok. 500 MB danych (speed.cloudflare.com) i mówi to przed startem.
 - **Raport na forum**: przycisk na pierwszej stronie składa sprzęt i wyniki sprawdzeń w tekst do wklejenia na forum. Bez numerów seryjnych i nazw; nic nie jest wysyłane.
@@ -80,13 +82,13 @@ Pełna lista pomysłów, z podziałem na to, co działa, a co jest mitem: [docs/
 
 ## Pobieranie (Windows 10/11)
 
-1. Kliknij **[Pobierz RigCheck-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/RigCheck/releases/latest)**.
+1. Kliknij **[Pobierz Bolid-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/RigCheck/releases/latest)**.
 2. Uruchom pobrany plik.
 3. Windows może pokazać „System Windows ochronił ten komputer”, bo instalator nie ma jeszcze płatnego podpisu. Kliknij **Więcej informacji → Uruchom mimo to**.
 
 Plik `.msi` to ta sama aplikacja, przydatna dla administratorów. Nowa wersja instalatora pojawia się w Releases sama po każdej zmianie w gałęzi `main` (można też ręcznie: **Actions → Release → Run workflow**).
 
-> **English:** [download RigCheck-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/RigCheck-setup.exe) (always the latest version) or browse the **Releases** page. RigCheck is Windows-only.
+> **English:** [download Bolid-setup.exe](https://github.com/Racosti/RigCheck/releases/latest/download/Bolid-setup.exe) (always the latest version) or browse the **Releases** page. Bolid is Windows-only.
 
 ## Dla programistów
 

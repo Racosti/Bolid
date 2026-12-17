@@ -1,11 +1,11 @@
 //! Cooling log: the same short CPU load test, repeated over months, to see if
 //! cooling gets worse (dust, dried paste, a tired laptop fan).
 //!
-//! CPU temperature usually needs a kernel driver, which RigCheck never installs,
+//! CPU temperature usually needs a kernel driver, which Bolid never installs,
 //! so the main number is one Windows always gives: how fast the CPU really runs
 //! under full load ("% Processor Performance") and how much work it gets done.
 //! When cooling degrades, the CPU slows down to stay cool, and both drop.
-//! Results go to %APPDATA%\RigCheck\cooling.json.
+//! Results go to %APPDATA%\Bolid\cooling.json.
 
 use crate::i18n::t;
 use serde::{Deserialize, Serialize};
@@ -42,8 +42,8 @@ pub struct CoolingReport {
 pub fn verdict(runs: &[CoolingRun]) -> String {
     let Some(last) = runs.last() else {
         return t(
-            "Zrób pierwszy test teraz, gdy komputer chłodzi dobrze. Za miesiąc lub dwa powtórz go, a RigCheck pokaże, czy chłodzenie się pogorszyło.",
-            "Run the first test now, while cooling is fine. Repeat it in a month or two and RigCheck will show whether cooling got worse.",
+            "Zrób pierwszy test teraz, gdy komputer chłodzi dobrze. Za miesiąc lub dwa powtórz go, a Bolid pokaże, czy chłodzenie się pogorszyło.",
+            "Run the first test now, while cooling is fine. Repeat it in a month or two and Bolid will show whether cooling got worse.",
         );
     };
     let base = runs.iter().find(|r| r.on_battery == last.on_battery && r.plan == last.plan);
@@ -103,11 +103,7 @@ pub fn work(seed: u64, rounds: u32) -> u64 {
 /* ---------- Saved results ---------- */
 
 fn file() -> std::path::PathBuf {
-    std::env::var_os("APPDATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("RigCheck")
-        .join("cooling.json")
+    crate::fixes::data_dir().join("cooling.json")
 }
 
 pub fn history() -> Vec<CoolingRun> {

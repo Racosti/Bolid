@@ -1,7 +1,7 @@
 //! Startup manager: programs that start with Windows.
 //!
 //! Switching an entry off works exactly like Task Manager → Startup apps: the
-//! program's own registry entry stays, Windows just skips it. RigCheck writes the
+//! program's own registry entry stays, Windows just skips it. Bolid writes the
 //! same "StartupApproved" flag Task Manager uses, saves the previous value, and
 //! the change shows up in the list of changes with one-click undo.
 //!
@@ -19,7 +19,7 @@ pub struct Entry {
     /// Where Windows reads it from, in plain words.
     pub location: String,
     pub enabled: bool,
-    /// RigCheck can switch it without admin rights.
+    /// Bolid can switch it without admin rights.
     pub can_toggle: bool,
 }
 
@@ -236,7 +236,7 @@ mod win {
             return Err(t("Tego wpisu już nie ma.", "This entry no longer exists."));
         }
         let change_id = format!("startup:{id}");
-        // Switching back what RigCheck switched = undo the recorded change.
+        // Switching back what Bolid switched = undo the recorded change.
         if crate::fixes::is_applied(&change_id) {
             crate::fixes::revert(&change_id)?;
             if is_enabled(flag(src, name).as_deref()) == enable {

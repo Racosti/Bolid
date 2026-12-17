@@ -1,5 +1,5 @@
 //! Starting other programs the way Explorer does (so Windows shows its own
-//! admin prompt when a program needs it), and a few Windows pages RigCheck can open.
+//! admin prompt when a program needs it), and a few Windows pages Bolid can open.
 
 use crate::i18n::t;
 
@@ -27,7 +27,7 @@ pub fn split_command(cmd: &str) -> (String, String) {
     }
 }
 
-/// Windows pages and tools RigCheck may open. Only these names are accepted
+/// Windows pages and tools Bolid may open. Only these names are accepted
 /// from the UI, never a free-form command.
 pub fn page_target(page: &str) -> Option<(&'static str, &'static str)> {
     Some(match page {
@@ -75,7 +75,7 @@ pub fn open(file: &str, args: &str) -> Result<(), String> {
 }
 
 /// Start a program with administrator rights: Windows shows its usual prompt
-/// (unless RigCheck already runs as admin). Returns the process handle, or None
+/// (unless Bolid already runs as admin). Returns the process handle, or None
 /// if the user said no. The window is hidden.
 #[cfg(windows)]
 pub fn run_elevated(file: &str, args: &str) -> Option<windows_sys::Win32::Foundation::HANDLE> {

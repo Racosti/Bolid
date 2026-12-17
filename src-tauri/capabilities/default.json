@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "RigCheck only calls its own commands. Its windows draw their own title bar, so they may be dragged, minimized, maximized and closed from the page.",
+  "description": "Bolid only calls its own commands. Its windows draw their own title bar, so they may be dragged, minimized, maximized and closed from the page.",
   "windows": [
     "main",
     "widget"

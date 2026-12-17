@@ -171,6 +171,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bolid"
+version = "0.8.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sys-locale",
+ "sysinfo",
+ "tauri",
+ "tauri-build",
+ "ureq",
+ "windows-sys 0.101.0",
+ "winreg",
+ "wmi",
+]
+
+[[package]]
 name = "brotli"
 version = "9.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2578,22 +2594,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
-]
-
-[[package]]
-name = "rigcheck"
-version = "0.7.0"
-dependencies = [
- "serde",
- "serde_json",
- "sys-locale",
- "sysinfo",
- "tauri",
- "tauri-build",
- "ureq",
- "windows-sys 0.101.0",
- "winreg",
- "wmi",
 ]
 
 [[package]]

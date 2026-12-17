@@ -1,6 +1,6 @@
 //! Anti-cheat readiness: Secure Boot, TPM 2.0, UEFI and VBS, which newer
 //! anti-cheats require (Battlefield 6, Call of Duty, Valorant, FACEIT).
-//! Read-only. RigCheck never touches the BIOS; it only says where to look.
+//! Read-only. Bolid never touches the BIOS; it only says where to look.
 
 use super::{t, Category, CheckResult, Status};
 
@@ -77,8 +77,8 @@ fn steps(board: &str) -> String {
         }
     };
     t(
-        format!("Jak włączyć: Ustawienia → System → Odzyskiwanie → Uruchamianie zaawansowane → Rozwiązywanie problemów → Ustawienia oprogramowania układowego UEFI (albo klawisz {key} przy starcie). W BIOS: włącz fTPM/PTT (Security), wyłącz CSM i włącz Secure Boot (Boot). Jeśli dysk jest MBR, najpierw trzeba go przekonwertować (narzędzie Microsoft MBR2GPT, zrób kopię danych). RigCheck nie zmienia BIOS-u."),
-        format!("How to turn it on: Settings → System → Recovery → Advanced startup → Troubleshoot → UEFI Firmware Settings (or press {key} at boot). In the BIOS: enable fTPM/PTT (Security), disable CSM and enable Secure Boot (Boot). If the disk is MBR it must be converted first (Microsoft's MBR2GPT tool; back up your data). RigCheck does not change the BIOS."),
+        format!("Jak włączyć: Ustawienia → System → Odzyskiwanie → Uruchamianie zaawansowane → Rozwiązywanie problemów → Ustawienia oprogramowania układowego UEFI (albo klawisz {key} przy starcie). W BIOS: włącz fTPM/PTT (Security), wyłącz CSM i włącz Secure Boot (Boot). Jeśli dysk jest MBR, najpierw trzeba go przekonwertować (narzędzie Microsoft MBR2GPT, zrób kopię danych). Bolid nie zmienia BIOS-u."),
+        format!("How to turn it on: Settings → System → Recovery → Advanced startup → Troubleshoot → UEFI Firmware Settings (or press {key} at boot). In the BIOS: enable fTPM/PTT (Security), disable CSM and enable Secure Boot (Boot). If the disk is MBR it must be converted first (Microsoft's MBR2GPT tool; back up your data). Bolid does not change the BIOS."),
     )
 }
 

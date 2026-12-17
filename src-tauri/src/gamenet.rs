@@ -3,7 +3,7 @@
 //! the game server. Runs only when the user clicks.
 //!
 //! 1. The game's own traffic shows its server. Windows only reveals the UDP
-//!    peers of a process to administrators, so RigCheck starts Windows' own
+//!    peers of a process to administrators, so Bolid starts Windows' own
 //!    tools `logman` (records network events of all programs for ~6 s, no
 //!    packet contents) and `tracerpt` (turns them into text) with the usual
 //!    admin prompt. Only the game's destination addresses are kept.
@@ -284,11 +284,11 @@ mod platform {
         use windows_sys::Win32::System::Threading::WaitForSingleObject;
         let dir = std::env::temp_dir();
         let stamp = crate::fixes::now();
-        let etl = dir.join(format!("rigcheck-net-{stamp}.etl"));
-        let xml = dir.join(format!("rigcheck-net-{stamp}.xml"));
-        let script = dir.join(format!("rigcheck-net-{stamp}.cmd"));
+        let etl = dir.join(format!("bolid-net-{stamp}.etl"));
+        let xml = dir.join(format!("bolid-net-{stamp}.xml"));
+        let script = dir.join(format!("bolid-net-{stamp}.cmd"));
         let body = format!(
-            "@echo off\r\nlogman stop RigCheckNet -ets >nul 2>&1\r\nlogman start RigCheckNet -p {{7DD42A49-5329-4832-8DFD-43D979153A88}} 0x30 0xff -ets -o \"{etl}\" >nul\r\nping -n 7 127.0.0.1 >nul\r\nlogman stop RigCheckNet -ets >nul\r\ntracerpt \"{etl}\" -o \"{xml}\" -of XML -y >nul\r\n",
+            "@echo off\r\nlogman stop BolidNet -ets >nul 2>&1\r\nlogman start BolidNet -p {{7DD42A49-5329-4832-8DFD-43D979153A88}} 0x30 0xff -ets -o \"{etl}\" >nul\r\nping -n 7 127.0.0.1 >nul\r\nlogman stop BolidNet -ets >nul\r\ntracerpt \"{etl}\" -o \"{xml}\" -of XML -y >nul\r\n",
             etl = etl.display(),
             xml = xml.display()
         );

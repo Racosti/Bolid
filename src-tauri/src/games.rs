@@ -21,7 +21,7 @@ pub struct Game {
     /// Windows graphics preference recorded for an exe of this game:
     /// 0 = let Windows decide, 1 = power saving, 2 = high performance.
     pub gpu_pref: Option<u32>,
-    /// RigCheck set the graphics preference and it can be undone in the history.
+    /// Bolid set the graphics preference and it can be undone in the history.
     pub changed: bool,
 }
 
@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn picks_largest_exe() {
-        let dir = std::env::temp_dir().join(format!("rigcheck-games-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("bolid-games-{}", std::process::id()));
         let deep = dir.join("Game").join("Binaries").join("Win64");
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::create_dir_all(dir.join("_CommonRedist")).unwrap();

@@ -73,7 +73,7 @@ async fn revert_all(lang: String) -> Result<(), String> {
     fixes::revert_all()
 }
 
-/// Everything RigCheck has changed and not yet undone.
+/// Everything Bolid has changed and not yet undone.
 #[tauri::command]
 async fn list_changes() -> Result<Vec<Change>, String> {
     fixes::list()
@@ -274,11 +274,7 @@ async fn specs() -> specs::Specs {
 const WIDGET: &str = "widget";
 
 fn widget_pos_file() -> std::path::PathBuf {
-    std::env::var_os("APPDATA")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
-        .join("RigCheck")
-        .join("widget.json")
+    crate::fixes::data_dir().join("widget.json")
 }
 
 /// Show or hide the small always-on-top hardware widget. Returns true if it is now open.
@@ -289,7 +285,7 @@ async fn toggle_widget(app: tauri::AppHandle) -> Result<bool, String> {
         return Ok(false);
     }
     let w = tauri::WebviewWindowBuilder::new(&app, WIDGET, tauri::WebviewUrl::App("widget.html".into()))
-        .title("RigCheck")
+        .title("Bolid")
         .inner_size(230.0, 150.0)
         .decorations(false)
         .always_on_top(true)
@@ -314,6 +310,7 @@ async fn widget_open(app: tauri::AppHandle) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    fixes::migrate_old_data();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             run_checks,
@@ -379,5 +376,5 @@ pub fn run() {
             }
         })
         .run(tauri::generate_context!())
-        .expect("error while running RigCheck");
+        .expect("error while running Bolid");
 }

@@ -11,7 +11,7 @@ const state = {
   cleanPicked: null, // Set of ticked group ids; null until the first scan
   startup: [],
   programs: null,
-  uninstalled: [], // { id, name } started from RigCheck in this session
+  uninstalled: [], // { id, name } started from Bolid in this session
   drives: [],
   boost: { active: false, steps: [] },
   games: null, // { games, gpus, can_choose_gpu }
@@ -262,7 +262,7 @@ async function confirmFix(r) {
 
 /* ---------- Fix everything ---------- */
 
-// Cards whose fix RigCheck can apply itself. "RAM in use" closes the same apps
+// Cards whose fix Bolid can apply itself. "RAM in use" closes the same apps
 // as "Background apps", so it is listed only when that one isn't.
 function fixableChecks() {
   const bg = state.checks.some((r) => r.id === "background_apps" && r.fix);

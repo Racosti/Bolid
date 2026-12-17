@@ -1,12 +1,12 @@
 [package]
-name = "rigcheck"
-version = "0.7.0"
-description = "RigCheck: transparent, reversible gaming PC checks for Windows"
+name = "bolid"
+version = "0.8.0"
+description = "Bolid: transparent, reversible gaming PC checks for Windows"
 edition = "2021"
 license = "MIT"
 
 [lib]
-name = "rigcheck_lib"
+name = "bolid_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

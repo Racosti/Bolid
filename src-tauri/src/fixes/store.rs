@@ -1,6 +1,6 @@
 //! Saved changes live in a readable JSON file so the user (or support) can see
-//! exactly what RigCheck changed: %APPDATA%\RigCheck\changes.json.
-//! Every apply/undo is also appended to %APPDATA%\RigCheck\log.txt.
+//! exactly what Bolid changed: %APPDATA%\Bolid\changes.json.
+//! Every apply/undo is also appended to %APPDATA%\Bolid\log.txt.
 
 use super::Undo;
 use serde::{Deserialize, Serialize};
@@ -20,11 +20,78 @@ pub struct Change {
     pub undo: Vec<Undo>,
 }
 
-pub(crate) fn dir() -> PathBuf {
-    let base = std::env::var_os("APPDATA")
+fn base() -> PathBuf {
+    std::env::var_os("APPDATA")
         .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("RigCheck")
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+pub(crate) fn dir() -> PathBuf {
+    base().join("Bolid")
+}
+
+/// The app used to be called RigCheck and kept its data in %APPDATA%\RigCheck.
+/// On the first start of Bolid, move that folder over so the list of changes,
+/// backups and measurements stay (and every change can still be undone).
+pub(crate) fn migrate_from_rigcheck() {
+    migrate_dir(&base().join("RigCheck"), &dir());
+}
+
+fn migrate_dir(old: &std::path::Path, new: &std::path::Path) {
+    if new.exists() || !old.is_dir() {
+        return;
+    }
+    // Rename keeps everything in one step. If the old app still holds a file
+    // open, copy instead and leave the old folder as it is.
+    if std::fs::rename(old, new).is_err() && copy_dir(old, new).is_err() {
+        let _ = std::fs::remove_dir_all(new);
+        return;
+    }
+    // Undo steps can hold absolute paths to backups in the old folder
+    // (registry exports), so point them at the new one.
+    let changes = new.join("changes.json");
+    if let Ok(text) = std::fs::read_to_string(&changes) {
+        let fixed = repoint_paths(&text, old, new);
+        if fixed != text {
+            let tmp = new.join("changes.json.tmp");
+            if std::fs::write(&tmp, &fixed).is_ok() {
+                let _ = std::fs::rename(&tmp, &changes);
+            }
+        }
+    }
+    let line = format!("Moved data from {} to {}", old.display(), new.display());
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(new.join("log.txt")) {
+        let _ = writeln!(f, "{} {line}", now());
+    }
+}
+
+/// Replace the old folder with the new one in JSON text (paths are escaped there).
+fn repoint_paths(json: &str, old: &std::path::Path, new: &std::path::Path) -> String {
+    let esc = |p: &std::path::Path| {
+        let q = serde_json::to_string(&p.to_string_lossy()).unwrap_or_default();
+        q.trim_matches('"').to_string()
+    };
+    let (o, n) = (esc(old), esc(new));
+    if o.is_empty() {
+        return json.to_string();
+    }
+    json.replace(&o, &n)
+}
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if ty.is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else if ty.is_file() {
+            std::fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 fn file() -> PathBuf {
@@ -77,6 +144,31 @@ pub fn from_json(s: &str) -> Result<Vec<Change>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn migrates_old_folder_and_repoints_backup_paths() {
+        let root = std::env::temp_dir().join(format!("bolid-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let old = root.join("RigCheck");
+        let new = root.join("Bolid");
+        std::fs::create_dir_all(old.join("backup")).unwrap();
+        std::fs::write(old.join("backup").join("k.reg"), "x").unwrap();
+        let reg = old.join("backup").join("k.reg");
+        let json = serde_json::to_string(&serde_json::json!([{ "file": reg.to_string_lossy() }])).unwrap();
+        std::fs::write(old.join("changes.json"), &json).unwrap();
+
+        migrate_dir(&old, &new);
+
+        assert!(!old.exists());
+        assert!(new.join("backup").join("k.reg").exists());
+        let moved = std::fs::read_to_string(new.join("changes.json")).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&moved).unwrap();
+        assert_eq!(v[0]["file"], new.join("backup").join("k.reg").to_string_lossy().as_ref());
+        // A second start changes nothing.
+        migrate_dir(&old, &new);
+        assert!(new.join("changes.json").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
     use crate::fixes::RegVal;
 
     #[test]
