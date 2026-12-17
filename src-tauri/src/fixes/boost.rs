@@ -51,6 +51,12 @@ fn closable() -> (Vec<String>, Vec<String>) {
     closable_apps().into_iter().partition(|n| !BROWSERS.contains(&n.as_str()))
 }
 
+/// Running background apps that a one-click fix may close (browsers are left
+/// alone: they close without asking about open tabs).
+pub(crate) fn closable_without_browsers() -> Vec<String> {
+    closable().0
+}
+
 fn closable_apps() -> Vec<String> {
     use sysinfo::{ProcessesToUpdate, System};
     let Ok(mut sys) = System::new() else {

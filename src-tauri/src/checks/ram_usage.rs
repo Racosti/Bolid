@@ -51,11 +51,12 @@ pub fn check() -> CheckResult {
     } else {
         Status::Ok
     };
+    let fixable = status == Status::Warn && !crate::fixes::boost::closable_without_browsers().is_empty();
     CheckResult {
         id: ID,
         title: title(),
         category: CAT,
-        fixable: false,
+        fixable,
         fix: None,
         status,
         found: t(
@@ -64,8 +65,8 @@ pub fn check() -> CheckResult {
         ),
         recommendation: match status {
             Status::Warn => t(
-                "Pamięci jest mało. Zamknij przed grą największe programy z listy, których nie potrzebujesz, albo włącz „Optymalizację na czas gry”.",
-                "Memory is running low. Before playing, close the biggest apps below that you don't need, or turn on \"Game optimization\".",
+                "Pamięci jest mało. „Napraw” zamknie programy w tle, których gra nie potrzebuje. Możesz też zamknąć sam największe programy z listy.",
+                "Memory is running low. \"Fix\" closes background apps the game doesn't need. You can also close the biggest apps below yourself.",
             ),
             Status::Info => t(
                 "Jest jeszcze zapas, ale ciężkie gry mogą go potrzebować.",

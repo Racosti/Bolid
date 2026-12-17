@@ -32,7 +32,7 @@ fn details() -> String {
 }
 
 /// Running programs from `BANDWIDTH_APPS`.
-fn bandwidth_apps_running() -> Vec<String> {
+pub(crate) fn bandwidth_apps_running() -> Vec<String> {
     use sysinfo::{ProcessesToUpdate, System};
     let Ok(mut sys) = System::new() else {
         return vec![];
@@ -129,15 +129,15 @@ pub fn check() -> CheckResult {
     }
     if !hogs.is_empty() {
         rec.push(t(
-            "Programy do synchronizacji lub torrentów mogą zajmować łącze. Wstrzymaj je na czas gry.",
-            "Sync or torrent apps may be using your connection. Pause them while playing.",
+            "Programy do synchronizacji lub torrentów mogą zajmować łącze. „Napraw” zamknie je na czas gry, a cofnięcie uruchomi je z powrotem.",
+            "Sync or torrent apps may be using your connection. \"Fix\" closes them while you play; undo starts them again.",
         ));
     }
     CheckResult {
         id: ID,
         title: title(),
         category: CAT,
-        fixable: false,
+        fixable: !hogs.is_empty(),
         fix: None,
         status,
         found: if wired {

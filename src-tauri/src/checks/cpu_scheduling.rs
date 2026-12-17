@@ -106,6 +106,12 @@ pub fn build_hybrid(cpu: &str, os_build: u32) -> CheckResult {
     }
 }
 
+/// Game capture switched off in the user's own settings (not by a policy).
+#[cfg(windows)]
+pub fn game_bar_user_off() -> bool {
+    super::reg_dword(winreg::enums::HKEY_CURRENT_USER, r"System\GameConfigStore", "GameDVR_Enabled") == Some(0)
+}
+
 #[cfg(windows)]
 pub fn x3d_state() -> X3dState {
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
@@ -132,7 +138,12 @@ pub fn x3d_state() -> X3dState {
 pub fn check() -> CheckResult {
     let c = cpuinfo::get();
     if cpuinfo::dual_ccd_x3d(&c.name) {
-        build_x3d(&c.name, &x3d_state())
+        let s = x3d_state();
+        let mut r = build_x3d(&c.name, &s);
+        // The power plan and the user's own Game Bar switch can be put right in
+        // one click; a missing chipset driver or a policy stay manual.
+        r.fixable = s.balanced == Some(false) || game_bar_user_off();
+        r
     } else if cpuinfo::intel_hybrid(&c.name) {
         build_hybrid(&c.name, c.os_build)
     } else {
