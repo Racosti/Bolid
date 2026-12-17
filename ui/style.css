@@ -1,27 +1,33 @@
 :root {
-  /* Dark PCB graphite, copper traces, and the two LED colours of a motherboard debug panel. */
-  --bg: oklch(0.17 0.012 165);
-  --side: oklch(0.205 0.014 165);
-  --panel: oklch(0.205 0.014 165);
-  --panel-2: oklch(0.245 0.016 165);
-  --line: oklch(0.32 0.02 165 / 0.6);
-  --text: oklch(0.95 0.01 165);
-  --muted: oklch(0.72 0.02 165);
-  --faint: oklch(0.55 0.02 165);
-  --copper: oklch(0.72 0.11 60);
-  --amber: oklch(0.82 0.16 75);
-  --amber-ink: oklch(0.2 0.03 75);
-  --green: oklch(0.8 0.17 150);
-  --led-off: oklch(0.32 0.02 165);
+  /* "Case window" look (owner's pick, 2026-12-17): you look through the tempered
+     glass side panel of a PC. Glass panels over a dark case, parts lit by their
+     state: warm orange = needs fixing, cool teal = fine. */
+  --bg: oklch(0.145 0.012 260);
+  --side: transparent;
+  --panel: oklch(0.21 0.016 260 / 0.62);
+  --panel-2: oklch(0.27 0.018 260 / 0.7);
+  --solid: oklch(0.19 0.014 260);
+  --line: oklch(0.9 0.02 260 / 0.1);
+  --text: oklch(0.96 0.006 260);
+  --muted: oklch(0.74 0.015 260);
+  --faint: oklch(0.56 0.015 260);
+  --copper: oklch(0.74 0.12 55);
+  --amber: oklch(0.78 0.17 55);
+  --amber-ink: oklch(0.2 0.04 55);
+  --green: oklch(0.82 0.14 175);
+  --led-off: oklch(0.36 0.012 260);
   --accent: var(--amber);
   --accent-ink: var(--amber-ink);
   --warn: var(--amber);
-  --info: oklch(0.78 0.09 230);
+  --info: oklch(0.76 0.1 250);
   --bad: oklch(0.68 0.19 25);
-  --unknown: oklch(0.5 0.02 165);
+  --unknown: oklch(0.5 0.015 260);
+  --glow-warn: oklch(0.78 0.17 55 / 0.35);
+  --glow-ok: oklch(0.82 0.14 175 / 0.3);
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
   --cond: "Barlow Semi Condensed", "Barlow", "Segoe UI", sans-serif;
-  font-family: "Barlow", "Segoe UI", system-ui, sans-serif;
-  font-size: 14.5px;
+  font-family: var(--body);
+  font-size: 14px;
   color: var(--text);
   background: var(--bg);
 }
@@ -328,3 +334,105 @@ p.verdict:empty { display: none; }
 @media (max-width: 1040px) {
   .readouts { grid-template-columns: repeat(4, 1fr); }
 }
+
+
+/* ---------- v0.7 look: "case window" ---------- */
+body {
+  background:
+    radial-gradient(1100px 650px at 80% -12%, oklch(0.3 0.08 55 / 0.5), transparent 60%),
+    radial-gradient(900px 600px at 8% 112%, oklch(0.32 0.08 175 / 0.4), transparent 60%),
+    var(--bg);
+}
+#titlebar, #sidebar { border: 0; }
+#titlebar .logo { border-color: var(--green); border-radius: 5px; box-shadow: 0 0 10px var(--glow-ok); }
+#titlebar .logo::after { display: none; }
+h1, h2, .check-head h3, .node .n, .power-title { font-family: "Barlow", var(--body); }
+h1 { font-size: 30px; letter-spacing: -0.025em; }
+.headline { font-size: 42px; line-height: 1; }
+
+/* Buttons: pills; the main action glows like a lit power switch. */
+button { border-radius: 999px; transition: filter 0.15s, box-shadow 0.15s, transform 0.1s; }
+button:active:not(:disabled) { transform: translateY(1px); }
+button:not(.secondary):not(.link):not(.nav):not(.seg-btn):not(.lang-btn):not(.wbtn):not(.node):not(.pbtn):not(.danger):not(.fix-btn) {
+  background: linear-gradient(180deg, oklch(0.84 0.16 60), oklch(0.73 0.17 50));
+  box-shadow: 0 6px 18px var(--glow-warn);
+}
+button.secondary { background: oklch(1 0 0 / 0.04); border-color: var(--line); }
+button.secondary:hover { background: oklch(1 0 0 / 0.08); }
+.check-card .fix-btn { background: oklch(0.96 0.01 60); color: oklch(0.2 0.02 60); padding: 5px 14px; }
+#fixall-btn { padding: 11px 22px; font-size: 15px; box-shadow: 0 0 0 4px oklch(0.78 0.17 55 / 0.16), 0 10px 28px var(--glow-warn); }
+.wbtn { border-radius: 0; }
+.nav, .seg-btn, .lang-btn, .node { border-radius: 10px; }
+.seg { border-radius: 999px; padding: 2px; gap: 2px; background: oklch(0 0 0 / 0.2); }
+.seg-btn { border-radius: 999px; padding: 5px 14px; }
+.lang { border-radius: 999px; }
+input[type="search"], select { border-radius: 999px; background: oklch(0 0 0 / 0.25); padding: 7px 14px; }
+input[type="checkbox"] { accent-color: var(--amber); }
+
+/* Sidebar: plain list on the case, active item is a glass tab. */
+#sidebar { padding: 10px 12px; }
+.nav { padding: 9px 12px; }
+.nav.active { background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+.nav:hover { background: oklch(1 0 0 / 0.04); }
+.qled { background: oklch(0 0 0 / 0.25); border-color: var(--line); border-radius: 12px; }
+.led { width: 18px; height: 4px; border-radius: 2px; }
+.led.warn { box-shadow: 0 0 12px var(--amber); }
+.led.ok { box-shadow: 0 0 10px var(--glow-ok); }
+
+/* Glass panels with a soft edge highlight. */
+.card, .check-card, .rows.scroll, dialog, #toast {
+  background: var(--panel); border: 0; box-shadow: inset 0 0 0 1px var(--line), 0 18px 40px oklch(0 0 0 / 0.25);
+  border-radius: 16px; backdrop-filter: blur(10px);
+}
+dialog { background: var(--solid); }
+dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur(3px); }
+#toast { background: var(--solid); border-left: 0; box-shadow: inset 3px 0 0 var(--green), inset 0 0 0 1px var(--line), 0 18px 40px oklch(0 0 0 / 0.4); }
+#toast.err { box-shadow: inset 3px 0 0 var(--bad), inset 0 0 0 1px var(--line), 0 18px 40px oklch(0 0 0 / 0.4); }
+.readout, textarea.report { background: oklch(0 0 0 / 0.25); border-color: var(--line); border-radius: 12px; }
+
+/* Check cards: the part's state shows as a light along the left edge. */
+.check-card { border-left: 0; padding: 14px 18px; }
+.check-card.warn { box-shadow: inset 3px 0 0 var(--amber), inset 0 0 0 1px oklch(0.78 0.17 55 / 0.28), -6px 0 22px -12px var(--amber); }
+.check-card.ok { box-shadow: inset 3px 0 0 var(--green), inset 0 0 0 1px var(--line); }
+.check-card.info { box-shadow: inset 3px 0 0 var(--info), inset 0 0 0 1px var(--line); }
+.check-head h3 { font-size: 17px; font-weight: 600; }
+.check-card .tag { border-radius: 999px; }
+.check-card summary { color: var(--muted); }
+.notice { border-left-color: var(--green); }
+
+/* Dashboard: the parts of the PC seen through the glass, each lit by its state. */
+.post { padding: 16px 18px; position: relative; overflow: hidden; }
+.post::after { content: ""; position: absolute; left: 24px; right: 24px; bottom: 0; height: 2px; border-radius: 2px; background: var(--green); box-shadow: 0 0 24px 4px var(--glow-ok); }
+.post.hot::after { background: linear-gradient(90deg, var(--amber), oklch(0.72 0.18 35), var(--amber)); box-shadow: 0 0 26px 5px var(--glow-warn); }
+.trace { gap: 12px; margin-top: 10px; }
+.trace::before { display: none; }
+.node { align-items: flex-start; text-align: left; gap: 2px; padding: 12px 12px 14px; background: oklch(0 0 0 / 0.28); box-shadow: inset 0 0 0 1px var(--line); border-radius: 14px; transition: box-shadow 0.2s; }
+.node.warn { box-shadow: inset 0 0 0 1px oklch(0.78 0.17 55 / 0.5), 0 0 22px oklch(0.78 0.17 55 / 0.16); }
+.node.ok { box-shadow: inset 0 0 0 1px oklch(0.82 0.14 175 / 0.32); }
+.node:hover .pad { box-shadow: none; }
+.node:hover { box-shadow: inset 0 0 0 1px var(--copper), 0 0 22px oklch(0.78 0.17 55 / 0.2); }
+.pad { width: 100%; height: 54px; border: 0; border-radius: 0; background: none; place-items: center start; margin-bottom: 6px; color: var(--led-off); }
+.node.warn .pad { color: var(--amber); filter: drop-shadow(0 0 6px var(--glow-warn)); }
+.node.ok .pad { color: var(--green); }
+.pad svg { width: 84px; height: 54px; fill: none; stroke: currentColor; stroke-width: 2; }
+.pad svg .fill { fill: currentColor; opacity: 0.35; stroke: none; }
+.pad i { display: none; }
+.node .r { max-width: 100%; }
+.node.warn .r { color: var(--amber); }
+
+/* Game optimization: a case fan that spins while it is on. */
+.pbtn { width: 62px; height: 62px; background: oklch(0 0 0 / 0.3); box-shadow: inset 0 0 0 2px oklch(1 0 0 / 0.1); }
+.pbtn svg { width: 46px; height: 46px; stroke: none; }
+.pbtn svg .blade { fill: var(--muted); transition: fill 0.25s; }
+.pbtn svg .hub { fill: var(--bg); stroke: var(--muted); stroke-width: 2; }
+.pbtn:hover { box-shadow: inset 0 0 0 2px var(--copper); }
+.power.on .pbtn { box-shadow: inset 0 0 0 2px var(--green), 0 0 22px var(--glow-ok); }
+.power.on .pbtn svg { animation: spin 1.4s linear infinite; }
+.power.on .pbtn svg .blade { fill: var(--green); }
+.power.on .pbtn svg .hub { stroke: var(--green); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.bar { background: oklch(0 0 0 / 0.3); }
+.bar > span { background: var(--green); }
+.switch span { background: oklch(0.36 0.012 260); }
+.switch input:checked + span { background: oklch(0.5 0.1 175); box-shadow: 0 0 10px var(--glow-ok); }

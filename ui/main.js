@@ -149,6 +149,15 @@ const AREAS = ["hardware", "windows", "graphics", "programs", "network"];
 const areaOf = (cat) => (cat === "security" ? "windows" : cat);
 const LED_AREA = { hardware: ["hardware", "graphics"], windows: ["windows"], programs: ["programs"], network: ["network"] };
 
+// The part of the PC each area stands for, drawn as a simple outline.
+const PART_ICON = {
+  hardware: '<svg viewBox="0 0 84 54"><rect x="12" y="4" width="54" height="40" rx="4"/><rect class="fill" x="25" y="14" width="28" height="20" rx="2"/><path d="M18 44v6M28 44v6M38 44v6M48 44v6M58 44v6"/></svg>',
+  windows: '<svg viewBox="0 0 84 54"><path class="fill" d="M22 6h18v18H22zM44 6h18v18H44zM22 28h18v18H22zM44 28h18v18H44z"/></svg>',
+  graphics: '<svg viewBox="0 0 84 54"><rect x="2" y="8" width="80" height="32" rx="5"/><circle cx="26" cy="24" r="10"/><circle cx="58" cy="24" r="10"/><path d="M10 40v8h28v-8"/></svg>',
+  programs: '<svg viewBox="0 0 84 54"><rect x="12" y="4" width="60" height="42" rx="5"/><path d="M12 15h60M22 25h30M22 33h20"/></svg>',
+  network: '<svg viewBox="0 0 84 54"><path d="M42 50V30M24 50h36M14 20a40 40 0 0 1 56 0M24 28a26 26 0 0 1 36 0"/></svg>',
+};
+
 function setDot(id, status) {
   $(`dot-${id}`).className = `dot ${status || ""}`;
 }
@@ -160,6 +169,7 @@ function renderBoard(warns) {
   const em = el("em", null, strong);
   h.replaceChildren(em, document.createTextNode(rest));
   h.classList.toggle("good", warns.length === 0);
+  $("trace").closest(".post").classList.toggle("hot", warns.length > 0);
 
   const trace = $("trace");
   trace.replaceChildren();
@@ -168,7 +178,8 @@ function renderBoard(warns) {
     const bad = inArea.filter((r) => r.status === "warn");
     const node = el("button", `node ${bad.length ? "warn" : inArea.length ? "ok" : ""}`);
     const pad = el("span", "pad");
-    pad.append(el("i"));
+    // Our own fixed SVG markup only, never data from the system.
+    pad.innerHTML = PART_ICON[a];
     const sample = inArea.find((r) => r.status === "ok") || inArea[0];
     const summary = bad.length ? s.nodeWarn(bad.length) : sample ? sample.found : "—";
     const r = el("span", "r", summary);
