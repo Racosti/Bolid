@@ -27,6 +27,43 @@ const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Star
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const RUN32: &str = r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run";
 
+/// Startup entries that only cost memory and CPU while gaming and are safe to
+/// switch off in one click: they still start normally when opened by hand.
+/// Matched against the entry name, lower case. Drivers, antivirus, Discord and
+/// Steam are deliberately not here.
+const OPTIONAL_STARTUP: &[&str] = &[
+    "onedrive",
+    "spotify",
+    "teams",
+    "skype",
+    "dropbox",
+    "googledrive",
+    "google drive",
+    "adobe",
+    "creative cloud",
+    "ccxprocess",
+    "epicgameslauncher",
+    "epic games",
+    "eadesktop",
+    "ea app",
+    "ubisoft",
+    "utorrent",
+    "qbittorrent",
+    "zoom",
+    "slack",
+    "icloud",
+    "microsoftedgeautolaunch",
+    "operabrowserassistant",
+    "opera browser assistant",
+    "cortana",
+];
+
+/// Is this startup entry on the "safe to switch off" list?
+pub fn is_optional(name: &str) -> bool {
+    let n = name.to_lowercase();
+    OPTIONAL_STARTUP.iter().any(|o| n.contains(o))
+}
+
 /// Task Manager's flag: the first byte is odd when the entry is switched off.
 pub fn is_enabled(flag: Option<&[u8]>) -> bool {
     flag.and_then(|b| b.first()).is_none_or(|b| b & 1 == 0)
@@ -157,6 +194,30 @@ mod win {
         out
     }
 
+    /// Entries of the current user that start with Windows and are on the
+    /// "safe to switch off" list: (id, name, approved key, value name).
+    pub fn optional_enabled() -> Vec<(String, String, String, String)> {
+        let mut out = vec![];
+        for src in SOURCES.iter().filter(|s| s.user) {
+            for (name, _) in items(src) {
+                if is_optional(&name) && is_enabled(flag(src, &name).as_deref()) {
+                    out.push((
+                        format!("{}|{name}", src.scope),
+                        name.trim_end_matches(".lnk").trim_end_matches(".url").to_string(),
+                        format!(r"{APPROVED}\{}", src.approved_key),
+                        name,
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// Task Manager's "off" value for an entry switched off right now.
+    pub fn off_flag() -> Vec<u8> {
+        flag_bytes(false, filetime_now())
+    }
+
     pub fn set_enabled(id: &str, enable: bool) -> Result<(), String> {
         let (scope, name) = id
             .split_once('|')
@@ -201,7 +262,18 @@ mod win {
 }
 
 #[cfg(windows)]
-pub use win::{list, set_enabled};
+pub use win::{list, off_flag, optional_enabled, set_enabled};
+
+/// Names of the startup entries a one-click fix would switch off.
+#[cfg(windows)]
+pub fn optional_names() -> Vec<String> {
+    optional_enabled().into_iter().map(|e| e.1).collect()
+}
+
+#[cfg(not(windows))]
+pub fn optional_names() -> Vec<String> {
+    vec![]
+}
 
 #[cfg(not(windows))]
 pub fn list() -> Vec<Entry> {
@@ -237,5 +309,21 @@ mod tests {
         assert_eq!(off[0], 3);
         assert_eq!(&off[4..6], &[2, 1]);
         assert!(!is_enabled(Some(&off)));
+    }
+}
+
+#[cfg(test)]
+mod optional_tests {
+    use super::is_optional;
+
+    #[test]
+    fn safe_list_skips_gaming_and_drivers() {
+        assert!(is_optional("OneDrive"));
+        assert!(is_optional("MicrosoftEdgeAutoLaunch_0123ABC"));
+        assert!(is_optional("Spotify Web Helper"));
+        assert!(!is_optional("Discord"));
+        assert!(!is_optional("Steam"));
+        assert!(!is_optional("RtkAudUService"));
+        assert!(!is_optional("SecurityHealth"));
     }
 }

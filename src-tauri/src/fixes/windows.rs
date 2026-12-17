@@ -3,7 +3,7 @@
 
 use super::{RegVal, Undo};
 use crate::checks::game_priority::{priority, running_game};
-use crate::checks::{power_plan, t, windowed_games};
+use crate::checks::{display, power_plan, t, windowed_games};
 use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
 const GAME_BAR: &str = r"Software\Microsoft\GameBar";
@@ -51,6 +51,75 @@ pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
             }
             Ok(vec![Undo::Priority { pid, exe, previous }])
         }
+        "gpu_scheduling" => {
+            const PATH: &str = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+            let previous = hklm_dword(PATH, "HwSchMode");
+            set_hklm_dword(PATH, "HwSchMode", Some(2), true)?;
+            Ok(vec![Undo::HklmDword {
+                path: PATH.into(),
+                name: "HwSchMode".into(),
+                previous,
+            }])
+        }
+        "display" => {
+            let plans = display::plans();
+            if plans.is_empty() {
+                return Err(t("Nie ma czego zmienić.", "Nothing to change."));
+            }
+            let mut undo = vec![];
+            for p in plans {
+                display::set_refresh(&p.device, p.width, p.height, p.best)?;
+                undo.push(Undo::Refresh {
+                    device: p.device,
+                    width: p.width,
+                    height: p.height,
+                    hz: p.current,
+                });
+            }
+            Ok(undo)
+        }
+        "background_apps" | "ram_usage" => close_for_fix(&crate::fixes::boost::closable_without_browsers()),
+        "network" => close_for_fix(&crate::checks::network::bandwidth_apps_running()),
+        "startup_apps" => {
+            let entries = crate::autostart::optional_enabled();
+            if entries.is_empty() {
+                return Err(t("Nie ma czego wyłączyć.", "Nothing to switch off."));
+            }
+            let flag = crate::autostart::off_flag();
+            let mut undo = vec![];
+            for (_, _, key, name) in entries {
+                match set_value(&key, &name, RegVal::Binary(flag.clone())) {
+                    Ok(u) => undo.push(u),
+                    Err(e) => {
+                        // Put back what was already switched off, then report.
+                        let _ = revert(&undo);
+                        return Err(e);
+                    }
+                }
+            }
+            Ok(undo)
+        }
+        "cpu_scheduling" => {
+            let mut undo = vec![];
+            if power_plan::active_guid().ok().is_some_and(|g| g != power_plan::BALANCED) {
+                let previous = power_plan::active_guid()?;
+                power_plan::powercfg(&["/setactive", power_plan::BALANCED])?;
+                undo.push(Undo::PowerPlan { guid: previous });
+            }
+            if crate::checks::cpu_scheduling::game_bar_user_off() {
+                match set_dword(r"System\GameConfigStore", "GameDVR_Enabled", 1) {
+                    Ok(u) => undo.extend(u),
+                    Err(e) => {
+                        let _ = revert(&undo);
+                        return Err(e);
+                    }
+                }
+            }
+            if undo.is_empty() {
+                return Err(t("Nie ma czego zmienić.", "Nothing to change."));
+            }
+            Ok(undo)
+        }
         _ => Err(t(
             "RigCheck nie umie tego naprawić.",
             "RigCheck can't fix this.",
@@ -89,6 +158,8 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                 }
             }
             Undo::RegImport { file } => reg_import(file)?,
+            Undo::HklmDword { path, name, previous } => set_hklm_dword(path, name, *previous, false)?,
+            Undo::Refresh { device, width, height, hz } => display::set_refresh(device, *width, *height, *hz)?,
             Undo::Relaunch { exe, args } => {
                 let name = std::path::Path::new(exe)
                     .file_name()
@@ -106,6 +177,75 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Close apps for a one-click fix. Undo starts the closed ones again.
+fn close_for_fix(apps: &[String]) -> Result<Vec<Undo>, String> {
+    if apps.is_empty() {
+        return Err(t("Nie ma czego zamknąć.", "Nothing to close."));
+    }
+    let (undo, closed, still) = close_apps(apps);
+    if closed.is_empty() {
+        let names = still.join(", ");
+        return Err(t(
+            format!("{names} nadal działa. Program może czekać na Twoją odpowiedź albo nie przyjmuje prośby o zamknięcie; zamknij go sam z ikony przy zegarze."),
+            format!("{names} is still running. It may be waiting for your answer or ignore close requests; quit it yourself from its icon by the clock."),
+        ));
+    }
+    Ok(undo)
+}
+
+fn hklm_dword(path: &str, name: &str) -> Option<u32> {
+    RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE)
+        .open_subkey(path)
+        .and_then(|k| k.get_value::<u32, _>(name))
+        .ok()
+}
+
+/// Write (or with `None` remove) a DWORD under HKEY_LOCAL_MACHINE. Windows
+/// shows its admin prompt; with `restore_point` a system restore point is made
+/// first (best effort: it is skipped when System Protection is off or a point
+/// was made in the last 24 hours). The result is checked by reading the value back.
+pub fn set_hklm_dword(path: &str, name: &str, value: Option<u32>, restore_point: bool) -> Result<(), String> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::WaitForSingleObject;
+    // Only fixed paths and names from RigCheck's own code reach this script.
+    let key = format!(r"HKLM\{path}");
+    let reg = match value {
+        Some(v) => format!(r#"reg add "{key}" /v "{name}" /t REG_DWORD /d {v} /f"#),
+        None => format!(r#"reg delete "{key}" /v "{name}" /f"#),
+    };
+    let mut body = String::from("@echo off\r\n");
+    if restore_point {
+        body += "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Checkpoint-Computer -Description 'RigCheck' -RestorePointType MODIFY_SETTINGS\" >nul 2>&1\r\n";
+    }
+    body += &reg;
+    body += "\r\n";
+    let script = std::env::temp_dir().join(format!("rigcheck-admin-{}.cmd", std::process::id()));
+    std::fs::write(&script, body).map_err(|e| e.to_string())?;
+    let handle = crate::shell::run_elevated("cmd.exe", &format!("/c \"\"{}\"\"", script.display()));
+    let Some(h) = handle else {
+        let _ = std::fs::remove_file(&script);
+        return Err(t(
+            "Bez zgody administratora nie mogę tego zmienić. Nic nie zostało zmienione.",
+            "Without administrator permission I can't change this. Nothing was changed.",
+        ));
+    };
+    // SAFETY: valid process handle, closed right after.
+    unsafe {
+        WaitForSingleObject(h, 120_000);
+        CloseHandle(h);
+    }
+    let _ = std::fs::remove_file(&script);
+    if hklm_dword(path, name) == value {
+        crate::fixes::log(&format!("ADMIN {key}\\{name} = {value:?} (restore point: {restore_point})"));
+        Ok(())
+    } else {
+        Err(t(
+            "Windows nie zapisał zmiany. Nic nie zostało zmienione.",
+            "Windows did not save the change. Nothing was changed.",
+        ))
+    }
 }
 
 fn set_dword(path: &str, name: &str, value: u32) -> Result<Vec<Undo>, String> {

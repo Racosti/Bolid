@@ -1,6 +1,6 @@
 //! Programs running in the background that commonly eat resources while gaming.
-//! Read-only: we only list them. Closing comes in a later version, always with
-//! the user's confirmation, and never for system processes.
+//! The one-click fix closes them with a normal close request after the user
+//! confirms; never system processes, never browsers (open tabs).
 
 use super::{t, Category, CheckResult, Status};
 use sysinfo::{ProcessesToUpdate, System};
@@ -66,11 +66,12 @@ pub fn check() -> CheckResult {
     let total_mb: u64 = apps.iter().map(|a| a.1).sum::<u64>() / (1024 * 1024);
     let n = apps.len();
 
+    let closable = !crate::fixes::boost::closable_without_browsers().is_empty();
     CheckResult {
         id: ID,
         title: title(),
         category: CAT,
-        fixable: false,
+        fixable: closable,
         fix: None,
         status: if apps.is_empty() { Status::Ok } else { Status::Info },
         found: if apps.is_empty() {
@@ -87,8 +88,8 @@ pub fn check() -> CheckResult {
             )
         },
         details: t(
-            "RigCheck tylko pokazuje listę. Nie zamyka niczego sam i nigdy nie dotyka procesów systemowych ani programów używanych w trakcie gry (Discord, Steam).",
-            "RigCheck only shows the list. It never closes anything by itself and never touches system processes or apps used while gaming (Discord, Steam).",
+            "RigCheck nie zamyka niczego bez Twojej zgody. Po kliknięciu „Napraw” programy dostają zwykłą prośbę o zamknięcie (jak po kliknięciu X), a cofnięcie uruchamia je ponownie. Przeglądarek, procesów systemowych i programów używanych w trakcie gry (Discord, Steam) nie rusza.",
+            "RigCheck never closes anything without your OK. After \"Fix\" the apps get a normal close request (like clicking X), and undo starts them again. Browsers, system processes and apps used while gaming (Discord, Steam) are left alone.",
         ),
         items: apps.into_iter().map(|(n, m)| format!("{n} – {} MB", m / (1024 * 1024))).collect(),
     }

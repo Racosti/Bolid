@@ -3,7 +3,9 @@
 //! 2. recorded with the previous value before anything is written (`Change`),
 //! 3. revertable one by one or all at once.
 //!
-//! Only per-user settings are changed (no admin rights, no BIOS, no drivers).
+//! Per-user settings by default. The few fixes that need admin rights (marked
+//! `admin`) let Windows ask for permission, make a system restore point first
+//! and can be undone the same way. Never BIOS, never drivers.
 
 use crate::checks::{t, CheckResult};
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,11 @@ pub struct FixPreview {
     pub after: String,
     /// Anything the user should know: when it takes effect, side effects.
     pub note: String,
+    /// Windows will ask for administrator permission; RigCheck makes a system
+    /// restore point first.
+    pub admin: bool,
+    /// Off by default in "Fix everything": a personal preference, not a problem.
+    pub optional: bool,
 }
 
 /// One step needed to undo a change.
@@ -49,6 +56,20 @@ pub enum Undo {
     },
     /// Put deleted registry keys back from a backup made with `reg export`.
     RegImport { file: String },
+    /// Put a DWORD under HKEY_LOCAL_MACHINE back (needs the admin prompt).
+    /// `None` means it did not exist.
+    HklmDword {
+        path: String,
+        name: String,
+        previous: Option<u32>,
+    },
+    /// Put a display back to its previous refresh rate.
+    Refresh {
+        device: String,
+        width: u32,
+        height: u32,
+        hz: u32,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -59,11 +80,18 @@ pub enum RegVal {
     Binary(Vec<u8>),
 }
 
+/// Fixes that need the Windows admin prompt (and get a restore point first).
+const ADMIN_FIXES: &[&str] = &["gpu_scheduling"];
+
+/// Fixes left unticked in "Fix everything": personal preference, not a problem.
+const OPTIONAL_FIXES: &[&str] = &["mouse_acceleration"];
+
 /// What the fix for a check would do, or None if RigCheck can't fix it itself.
 pub fn preview(r: &CheckResult) -> Option<FixPreview> {
     if !r.fixable {
         return None;
     }
+    let names = |v: Vec<String>| v.join(", ");
     let (after, note) = match r.id {
         "game_mode" => (t("Włączony", "On"), t("Działa od razu.", "Takes effect immediately.")),
         "game_dvr" => (
@@ -101,12 +129,68 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
                 "Takes effect immediately and goes away when the game closes.",
             ),
         ),
+        "gpu_scheduling" => (
+            t("Włączone (po ponownym uruchomieniu komputera)", "On (after restarting the PC)"),
+            t(
+                "Windows zapyta o zgodę administratora. Przed zmianą RigCheck utworzy punkt przywracania systemu (jeśli ochrona systemu jest włączona). Zmiana zadziała po ponownym uruchomieniu komputera.",
+                "Windows will ask for administrator permission. Before the change RigCheck creates a system restore point (if System Protection is on). Takes effect after restarting the PC.",
+            ),
+        ),
+        "display" => (
+            crate::checks::display::plan_text(&crate::checks::display::plans()),
+            t(
+                "Działa od razu, ekran na chwilę mignie. Jeśli obraz zniknie, poczekaj 15 sekund albo cofnij zmianę w Historii zmian.",
+                "Takes effect immediately; the screen blinks once. If the picture goes away, wait 15 seconds or undo it in the list of changes.",
+            ),
+        ),
+        "background_apps" | "ram_usage" => (
+            t(
+                format!("Zamknięte: {}", names(boost::closable_without_browsers())),
+                format!("Closed: {}", names(boost::closable_without_browsers())),
+            ),
+            t(
+                "Programy dostaną prośbę o zamknięcie, tak jak po kliknięciu X, więc zapytają o niezapisane pliki. Przeglądarek nie zamykam. Cofnięcie uruchomi je ponownie.",
+                "Apps get a normal close request, like clicking X, so they will ask about unsaved files. Browsers are left open. Undo starts them again.",
+            ),
+        ),
+        "network" => (
+            t(
+                format!("Zamknięte na czas gry: {}", names(crate::checks::network::bandwidth_apps_running())),
+                format!("Closed while you play: {}", names(crate::checks::network::bandwidth_apps_running())),
+            ),
+            t(
+                "Synchronizacja i torrenty wznowią się po cofnięciu zmiany (RigCheck uruchomi te programy ponownie). Wi-Fi nie da się zamienić na kabel programem.",
+                "Sync and torrents resume when you undo the change (RigCheck starts these apps again). Software can't turn Wi-Fi into a cable.",
+            ),
+        ),
+        "startup_apps" => (
+            t(
+                format!("Nie startują z Windows: {}", names(crate::autostart::optional_names())),
+                format!("Don't start with Windows: {}", names(crate::autostart::optional_names())),
+            ),
+            t(
+                "Tylko programy z bezpiecznej listy (chmura, komunikatory, launchery, torrenty). Nic nie jest odinstalowane, otworzysz je normalnie z menu Start. Sterowników, antywirusa, Discorda i Steama nie ruszam.",
+                "Only apps from a safe list (cloud sync, chat, launchers, torrents). Nothing is uninstalled; open them from the Start menu as usual. Drivers, antivirus, Discord and Steam are left alone.",
+            ),
+        ),
+        "cpu_scheduling" => (
+            t(
+                "Plan zasilania „Zrównoważony” i nagrywanie gier włączone (Windows znów parkuje rdzenie)",
+                "\"Balanced\" power plan and game capture on (Windows parks the cores again)",
+            ),
+            t(
+                "Sterownika chipsetu AMD RigCheck nie instaluje: jeśli go brakuje, pobierz go z amd.com.",
+                "RigCheck doesn't install the AMD chipset driver: if it's missing, get it from amd.com.",
+            ),
+        ),
         _ => return None,
     };
     Some(FixPreview {
         before: r.found.clone(),
         after,
         note,
+        admin: ADMIN_FIXES.contains(&r.id),
+        optional: OPTIONAL_FIXES.contains(&r.id),
     })
 }
 
@@ -118,6 +202,31 @@ pub fn apply(check_id: &str) -> Result<Change, String> {
         .find(|r| r.id == check_id)
         .ok_or_else(|| t("Nieznane sprawdzenie.", "Unknown check."))?;
     apply_result(&current, false)
+}
+
+/// "Fix everything": apply the fixes the user left ticked, checking the PC only
+/// once. Keeps going when one fails; returns the titles that worked and the
+/// errors.
+pub fn apply_many(ids: &[String]) -> (Vec<String>, Vec<String>) {
+    let results = crate::checks::run_all();
+    let mut done = vec![];
+    let mut errors = vec![];
+    // Two cards may offer the same step (closing background apps); do it once.
+    let mut closed_apps = false;
+    for id in ids {
+        let Some(r) = results.iter().find(|r| r.id == id.as_str()) else { continue };
+        if matches!(r.id, "background_apps" | "ram_usage") {
+            if closed_apps {
+                continue;
+            }
+            closed_apps = true;
+        }
+        match apply_result(r, false) {
+            Ok(_) => done.push(r.title.clone()),
+            Err(e) => errors.push(format!("{}: {e}", r.title)),
+        }
+    }
+    (done, errors)
 }
 
 /// Apply the fix for a fresh check result. `boost` marks changes made by game optimization.

@@ -47,6 +47,20 @@ async fn apply_fix(id: String, lang: String) -> Result<Change, String> {
     fixes::apply(&id)
 }
 
+#[derive(serde::Serialize)]
+struct FixAllReport {
+    done: Vec<String>,
+    errors: Vec<String>,
+}
+
+/// "Fix everything": apply the ticked fixes one after another.
+#[tauri::command]
+async fn apply_fixes(ids: Vec<String>, lang: String) -> FixAllReport {
+    i18n::set_language(&lang);
+    let (done, errors) = fixes::apply_many(&ids);
+    FixAllReport { done, errors }
+}
+
 #[tauri::command]
 async fn revert_fix(id: String, lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
@@ -305,6 +319,7 @@ pub fn run() {
             run_checks,
             system_language,
             apply_fix,
+            apply_fixes,
             revert_fix,
             revert_all,
             list_changes,

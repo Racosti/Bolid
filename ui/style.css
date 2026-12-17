@@ -181,6 +181,8 @@ main { overflow: hidden; position: relative; min-height: 0; }
 .check-card .rec { color: var(--muted); }
 .check-card ul { margin: 2px 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
 .check-card .fix-btn { align-self: flex-start; margin-top: 4px; }
+.check-card .manual { margin: 2px 0 0; color: var(--faint); font-size: 12.5px; }
+#fixall-btn { box-shadow: 0 0 12px oklch(0.82 0.16 75 / 0.35); }
 .check-card details { color: var(--muted); font-size: 13px; }
 .check-card summary { cursor: pointer; color: var(--copper); }
 .check-card .tag, .check-head .tag { font: 600 11px var(--cond); letter-spacing: 0.04em; color: var(--faint); border: 1px solid var(--line); border-radius: 9px; padding: 1px 8px; }

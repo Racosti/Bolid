@@ -138,6 +138,7 @@ function renderChecks() {
   const order = { warn: 0, info: 1, ok: 2, unknown: 3 };
   const sorted = [...state.checks].sort((a, b) => order[a.status] - order[b.status]);
   const shown = state.checkFilter === "warn" ? sorted.filter((r) => r.status === "warn") : sorted;
+  renderFixAll();
   const box = $("results");
   box.replaceChildren(...shown.map(checkCard));
   if (!shown.length) box.append(el("p", "sub", s.noIssues));
@@ -205,10 +206,14 @@ function checkCard(r) {
     for (const i of r.items) ul.append(el("li", null, i));
     card.append(ul);
   }
-  if (r.fix) {
-    const btn = el("button", "small fix-btn", s.fix);
-    btn.addEventListener("click", () => confirmFix(r));
+  const action = fixAction(r);
+  if (action) {
+    const btn = el("button", "small fix-btn", action.label);
+    btn.addEventListener("click", action.run);
     card.append(btn);
+  } else if (r.status === "warn") {
+    // No button: BIOS, hardware, a cable or a driver. Say so instead of leaving it unclear.
+    card.append(el("p", "manual", s.manualFix));
   }
   if (r.details) {
     const d = el("details");
@@ -218,11 +223,21 @@ function checkCard(r) {
   return card;
 }
 
+// What the "Fix" button on a card does: an undoable fix from the backend, or
+// for a nearly full drive the cleaner's safe groups.
+function fixAction(r) {
+  const s = S();
+  if (r.fix) return { label: r.fix.admin ? s.fixAdmin : s.fix, run: () => confirmFix(r) };
+  if (r.id === "storage" && r.status === "warn") return { label: s.freeSpace, run: quickClean };
+  return null;
+}
+
 async function confirmFix(r) {
   const ok = await ask({
     title: r.title,
     body: beforeAfter(r.fix.before, r.fix.after),
     note: [r.fix.note, S().undoHint].filter(Boolean).join(" "),
+    ok: S().fixNow,
   });
   if (!ok) return;
   try {
@@ -232,6 +247,122 @@ async function confirmFix(r) {
     fail(e);
   }
   await Promise.all([loadChecks(), loadChanges(), refreshBoost()]);
+}
+
+/* ---------- Fix everything ---------- */
+
+// Cards whose fix RigCheck can apply itself. "RAM in use" closes the same apps
+// as "Background apps", so it is listed only when that one isn't.
+function fixableChecks() {
+  const bg = state.checks.some((r) => r.id === "background_apps" && r.fix);
+  return state.checks.filter((r) => r.fix && !(r.id === "ram_usage" && bg));
+}
+
+const needsSpace = () => state.checks.some((r) => r.id === "storage" && r.status === "warn");
+
+function renderFixAll() {
+  const n = fixableChecks().length + (needsSpace() ? 1 : 0);
+  const btn = $("fixall-btn");
+  btn.hidden = n === 0;
+  btn.textContent = S().fixAll(n);
+}
+
+// Safe cleaner groups (ticked by default, not in use) from a fresh scan.
+async function safeCleanGroups() {
+  const groups = await invoke("clean_scan", { lang });
+  return groups.filter((c) => c.default_on && c.size > 0);
+}
+
+function stepRow(id, title, detail, note, checked) {
+  const label = el("label");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = checked;
+  box.value = id;
+  const text = el("span");
+  text.append(el("strong", null, title), el("span", "step-detail", detail));
+  if (note) text.append(el("span", "step-detail", note));
+  label.append(box, text);
+  const li = el("li");
+  li.append(label);
+  return li;
+}
+
+async function fixAll() {
+  const s = S();
+  const list = fixableChecks();
+  let clean = [];
+  if (needsSpace()) {
+    try {
+      clean = await safeCleanGroups();
+    } catch (e) {
+      fail(e);
+    }
+  }
+  const ul = el("ul");
+  for (const r of list) {
+    const note = [r.fix.admin ? s.adminTag : "", r.fix.note].filter(Boolean).join(" ");
+    ul.append(stepRow(r.id, r.title, `${r.fix.before} → ${r.fix.after}`, note, !r.fix.optional));
+  }
+  const cleanSize = clean.reduce((a, c) => a + c.size, 0);
+  if (clean.length) ul.append(stepRow("__clean", s.cleanStep(fmtBytes(cleanSize)), clean.map((c) => c.title).join(", "), s.cleanAskNote, true));
+  if (!ul.children.length) return toast(s.fixAllNothing);
+  const body = el("div");
+  body.append(el("p", "sub", s.fixAllIntro), ul);
+  const admin = list.some((r) => r.fix.admin);
+  const note = [s.fixAllUndo, admin ? s.fixAllAdmin : ""].filter(Boolean).join(" ");
+  if (!(await ask({ title: s.fixAllTitle, body, note, ok: s.fixAllOk }))) return;
+  const ids = [...ul.querySelectorAll("input:checked")].map((b) => b.value);
+  if (!ids.length) return;
+  const btn = $("fixall-btn");
+  btn.disabled = true;
+  btn.textContent = s.fixing;
+  const errors = [];
+  let done = 0;
+  try {
+    const fixIds = ids.filter((id) => id !== "__clean");
+    if (fixIds.length) {
+      const r = await invoke("apply_fixes", { ids: fixIds, lang });
+      done += r.done.length;
+      errors.push(...r.errors);
+    }
+    if (ids.includes("__clean")) {
+      const r = await invoke("clean_run", { ids: clean.map((c) => c.id), lang });
+      done += 1;
+      toast(s.cleanDone(fmtBytes(r.freed), r.deleted, r.skipped));
+    }
+  } catch (e) {
+    errors.push(String(e));
+  }
+  btn.disabled = false;
+  if (errors.length) fail(`${s.fixAllPartial(done)}\n${errors.join("\n")}`);
+  else toast(s.fixAllDone(done));
+  await Promise.all([loadChecks(), loadChanges(), refreshBoost(), loadClean(), loadStartup(), loadDrives()]);
+}
+
+// "Free up space" on the drives card: the cleaner's safe groups in one go.
+async function quickClean() {
+  const s = S();
+  let groups;
+  try {
+    groups = await safeCleanGroups();
+  } catch (e) {
+    return fail(e);
+  }
+  if (!groups.length) {
+    toast(s.cleanNothingQuick);
+    return showPage("disk");
+  }
+  const ul = el("ul");
+  for (const c of groups) ul.append(el("li", null, `${c.title}: ${fmtBytes(c.size)}`));
+  if (!(await ask({ title: s.cleanAskTitle, body: ul, note: s.cleanAskNote, ok: s.cleanAskOk, danger: true }))) return;
+  try {
+    const r = await invoke("clean_run", { ids: groups.map((c) => c.id), lang });
+    toast(s.cleanDone(fmtBytes(r.freed), r.deleted, r.skipped));
+  } catch (e) {
+    fail(e);
+  }
+  await Promise.all([loadChecks(), loadClean(), loadDrives()]);
 }
 
 /* ---------- Game optimization ---------- */
@@ -1314,6 +1445,7 @@ async function init() {
     });
 
   $("rescan").addEventListener("click", loadAll);
+  $("fixall-btn").addEventListener("click", fixAll);
   $("boost-btn").addEventListener("click", boostClick);
   $("boost-power").addEventListener("click", boostClick);
   $("home-undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));

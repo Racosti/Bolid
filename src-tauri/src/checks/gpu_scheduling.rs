@@ -35,14 +35,15 @@ pub fn check() -> CheckResult {
         id: ID,
         title: title(),
         category: CAT,
-        fixable: false,
+        // Needs admin: RigCheck asks Windows for permission and makes a restore point first.
+        fixable: status == Status::Warn,
         fix: None,
         status,
         found,
         recommendation: match status {
             Status::Warn => t(
-                "Włącz w Ustawienia → System → Ekran → Grafika → Zmień domyślne ustawienia grafiki, potem uruchom ponownie komputer. Wymagane do generowania klatek (DLSS Frame Generation).",
-                "Turn it on in Settings → System → Display → Graphics → Change default graphics settings, then restart. Required for frame generation (DLSS Frame Generation).",
+                "Włącz (przycisk „Napraw” zrobi to za Ciebie), potem uruchom ponownie komputer. Wymagane do generowania klatek (DLSS Frame Generation).",
+                "Turn it on (the \"Fix\" button does it for you), then restart the PC. Required for frame generation (DLSS Frame Generation).",
             ),
             Status::Ok => super::nothing_to_change(),
             _ => t("Zaktualizuj sterownik karty graficznej i sprawdź ponownie.", "Update your graphics driver and check again."),
