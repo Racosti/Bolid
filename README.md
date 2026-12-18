@@ -1,117 +1,106 @@
 # Bolid
 
-**Sprawdź, co spowalnia gry na Twoim PC, i napraw to jednym kliknięciem. Za darmo, bez konta, bez telemetrii.**
-*Find what slows your games on Windows and fix it in one click. Free, open source, no account, no telemetry.*
+**Find what slows your games on Windows and fix it in one click. Free, open source, no account, no telemetry.**
 
-### [⬇️ Pobierz Bolid dla Windows (instalator .exe)](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)
+### [⬇️ Download Bolid for Windows (.exe installer)](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)
 
-Windows 10/11 · [Wszystkie wersje](https://github.com/Racosti/Bolid/releases) · [Strona projektu](https://dubak.tech/bolid/) · *Dawniej RigCheck (formerly RigCheck).*
+Windows 10/11 · [All releases](https://github.com/Racosti/Bolid/releases) · [Project page](https://dubak.tech/bolid/) · *Formerly RigCheck.*
 
-![Okno Bolida: 4 rzeczy hamują ten komputer, przycisk Napraw wszystko](docs/img/okno-pl.webp)
+![Bolid window: 4 things are holding this PC back, with a Fix all button](docs/img/okno-en.webp)
 
-Bolid sprawdza, czy Twój komputer z Windows jest gotowy do grania, i mówi
-prostym językiem, co warto poprawić.
+Bolid checks whether your Windows PC is ready for gaming and tells you in plain words what is worth improving.
 
-> ⭐ **Bolid Ci pomógł? Zostaw gwiazdkę.** To najprostszy sposób, żeby inni gracze go znaleźli.
-> *Did Bolid help? A star helps other gamers find it.*
+> ⭐ **Did Bolid help? Leave a star.** It's the easiest way to help other gamers find it.
 
-**Bolid nic nie zmienia bez Twojej zgody.** Najpierw sprawdza i pokazuje raport. Przy części ustawień jest przycisk „Napraw…”: okno pokazuje wartość teraz i po zmianie, a dopiero po kliknięciu „Zastosuj” coś się zmienia. Każda zmiana trafia do „Historii zmian”, skąd możesz ją cofnąć pojedynczo albo przyciskiem „Cofnij wszystko”.
+**Bolid changes nothing without your OK.** It checks first and shows a report. Some settings have a "Fix…" button: a window shows the current value and the value after the change, and nothing happens until you click "Apply". Every change goes to "Change history", where you can undo it one by one or with "Undo all".
 
-Co Bolid umie naprawić sam: Tryb gry, nagrywanie w tle, optymalizacje gier w oknie, przyspieszenie myszy, plan zasilania, priorytet uruchomionej gry. Wszystko to są ustawienia Twojego konta, więc nie trzeba uprawnień administratora. Poprzednie wartości są zapisane w czytelnym pliku `%APPDATA%\Bolid\changes.json`, a historia w `log.txt` obok.
+What Bolid can fix by itself: Game Mode, background recording, optimizations for windowed games, mouse acceleration, power plan, priority of the running game, display refresh rate, hardware-accelerated GPU scheduling, startup apps and background apps. Most of these are settings of your own account and need no admin rights; the few that do (like GPU scheduling) say so and create a system restore point first. Previous values are saved in a readable file, `%APPDATA%\Bolid\changes.json`, with a history in `log.txt` next to it.
 
-Aplikacja działa po polsku i po angielsku. Język wybiera się sam według języka Windows, a przełącznik PL/EN jest na dole menu po lewej.
+The app is available in English and Polish. It follows your Windows language, and there is an EN/PL switch at the bottom of the left menu.
 
-> **English:** Bolid checks whether your Windows PC is ready for gaming and explains in plain words what to improve. It changes nothing without your OK: every fix shows a before/after preview, saves the old value and can be undone one by one or all at once. The app is available in Polish and English and follows your Windows language.
+## Look
 
-<details><summary>English screenshot</summary>
+A left menu with LEDs like on a motherboard (Check, Games, Cleanup, Startup, Programs, Disk, PC health, Change history). The first page is the classic Bolid screen: all checks with "Fix…" buttons, game optimization, connection test, widget and the list of changes. Every page fits the window; long lists scroll inside their own box. The dashboard shows the key numbers: how many things to fix, how much can be cleaned, how many programs start with Windows, free space, and live CPU/GPU/RAM usage.
 
-![Bolid window in English](docs/img/okno-en.webp)
+## Cleanup (CCleaner-style, since 0.4)
 
-</details>
+- **Cleanup**: temporary files (only older than 24 h), error reports and crash dumps, Windows cache, browser cache (Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Firefox), Discord and the Steam browser, shader cache (unticked by default) and the Recycle Bin (unticked by default). You see the size of each group first, tick what to remove and confirm. Passwords, history, cookies and bookmarks stay. Files in use are skipped, and shortcuts/links to other folders are never followed. Every cleanup is written to `log.txt`. Deleted cache can't be restored, but programs rebuild it themselves, and the app says so before cleaning.
+- **Startup**: programs that start with Windows (registry and the Startup folder) with a switch for each. Turning one off works exactly like in Task Manager (the program stays, it just doesn't start), the previous value is saved and you can undo it in Change history. Programs "for all users" need admin rights, so they are shown with a link to Task Manager.
+- **Programs**: installed programs with size and date, search and sorting (largest, name, newest). "Uninstall…" runs the program's own uninstaller, the same one Windows Settings uses. Then "Find leftovers" shows folders and registry keys the program left behind: ticked folders go to the Recycle Bin, and registry keys are backed up first (`%APPDATA%\Bolid\backup`) and can be restored in Change history.
+- **Disk**: usage of every drive and an analysis of your user folder: the largest folders and files over 100 MB, with a "Show" button that opens them in File Explorer. Bolid deletes nothing here.
 
-## Wygląd
+What Bolid deliberately doesn't do: "registry cleaning" (it doesn't speed anything up and can break things) and "RAM cleaning".
 
-Menu po lewej z diodami jak na płycie głównej (Sprawdzenie, Gry, Czyszczenie, Autostart, Programy, Dysk, Awarie, Historia zmian). Pierwsza strona to dotychczasowy ekran Bolida: wszystkie sprawdzenia z przyciskami „Napraw…”, optymalizacja na czas gry, test połączenia, widget i lista zmian. Każda strona mieści się w oknie; długie listy przewijają się tylko w swoim polu. Pulpit pokazuje najważniejsze liczby: ile rzeczy do poprawy, ile można wyczyścić, ile programów startuje z Windows, ile wolnego miejsca, oraz użycie CPU/GPU/RAM na żywo.
+## Games and diagnostics (0.5 and 0.6)
 
-## Porządki (w stylu CCleanera, wersja 0.4)
+- **Games**: your Steam, Epic and GOG games with the drive they're on (games on an HDD are flagged). On PCs with two GPUs (e.g. laptops), "Strong GPU…" sets the high-performance GPU for a game, the same as Settings → System → Display → Graphics. It shows which .exe will change, saves the previous setting and can be undone.
+- **Game smoothness measurement**: 30 seconds of measuring the running game: average FPS, 1% low, longest frame and stutters (Intel PresentMon, open source, bundled with the installer; Windows asks for admin approval because only admins can read frame data). It also checks whether the CPU is throttling (Windows counter) and whether an NVIDIA card is slowing down from heat, and points at the likely cause of each hitch. Measure once without and once with Game optimization, and Bolid honestly shows the difference, including when there is none.
+- **Game server**: finds the server of the running game, traces the route and pings your router, your provider and the server for 60 seconds, so you can see where the lag comes from.
+- **PC health**: game crashes, blue screens, sudden shutdowns, GPU driver resets and hardware errors (WHEA) from the last 30 days, read from the Windows logs with a plain explanation of the most common cause. Read-only. Plus a cooling test that compares CPU performance under load with your first run.
+- **Load test** (next to the connection test): measures ping while your connection is busy downloading and uploading (bufferbloat, the "lag when someone is watching Netflix" problem) and gives an A+ to F grade with advice. Only when you click; it uses up to about 500 MB of data (speed.cloudflare.com) and says so before starting.
+- **Forum report**: a button on the first page puts your hardware and check results into text you can paste on a forum. No serial numbers or names; nothing is sent.
 
-- **Czyszczenie**: pliki tymczasowe (tylko starsze niż 24 h), raporty błędów i zrzuty awarii, pamięć podręczna Windows, pamięć podręczna przeglądarek (Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Firefox), Discorda i przeglądarki Steam, pamięć shaderów (domyślnie odznaczona) i Kosz (domyślnie odznaczony). Najpierw widzisz rozmiar każdej grupy, zaznaczasz, co usunąć, i potwierdzasz. Hasła, historia, ciasteczka i zakładki zostają. Pliki w użyciu są pomijane, a skróty/łącza do innych folderów nigdy nie są śledzone. Każde czyszczenie trafia do `log.txt`. Usuniętej pamięci podręcznej nie da się przywrócić, ale programy odtwarzają ją same, i aplikacja mówi to przed czyszczeniem.
-- **Autostart**: lista programów startujących z Windows (rejestr i folder Autostart) z przełącznikiem przy każdym. Wyłączenie działa dokładnie jak w Menedżerze zadań (program zostaje, tylko nie startuje), poprzednia wartość jest zapisana i zmianę cofniesz w Historii zmian. Programy „dla wszystkich użytkowników” wymagają administratora, więc są pokazane z odnośnikiem do Menedżera zadań.
-- **Programy**: zainstalowane programy z rozmiarem i datą, wyszukiwarka, sortowanie (największe, nazwa, najnowsze). „Odinstaluj…” uruchamia własny deinstalator programu, ten sam, którego używają Ustawienia Windows. Potem „Szukaj resztek” pokazuje foldery i klucze rejestru, które zostały po programie: zaznaczone foldery trafiają do Kosza, a klucze rejestru są najpierw zapisywane w kopii zapasowej (`%APPDATA%\Bolid\backup`) i można je przywrócić w Historii zmian.
-- **Dysk**: zajętość każdego dysku i analiza Twojego folderu użytkownika: największe foldery i pliki ponad 100 MB z przyciskiem „Pokaż” w Eksploratorze. Bolid niczego tu nie usuwa.
+## Tools
 
-Czego Bolid świadomie nie robi: „czyszczenia rejestru” (nie przyspiesza komputera, a może coś zepsuć) i „czyszczenia RAM”.
+- **Game optimization**: one switch that turns on everything that frees resources for the game (high-performance power plan, Game Mode, background recording off, optimizations for windowed games, higher game priority) and closes unneeded background apps (browsers, OneDrive, Spotify, etc.). Before turning it on you see the full list and can untick anything. Turning it off restores everything and relaunches the closed apps. Apps get a normal close request, so they will ask about unsaved files. Game launchers (Steam, Epic, EA, Ubisoft) and Discord are never closed.
+- **Connection test**: measures ping, ping spikes (jitter) and packet loss to your router and to large servers (Cloudflare, Google, Quad9), then tells you in plain words where the problem is: your Wi-Fi/home network or your internet provider.
+- **On-screen widget**: a small always-on-top window you can drag anywhere (it remembers its position). It shows CPU, GPU, RAM and video memory usage plus temperatures. NVIDIA GPU temperature works out of the box; Windows doesn't expose CPU and AMD/Intel GPU temperatures without an extra driver, so those show "—".
 
-## Nowe w wersji 0.5 (z researchu forów)
+## What it checks
 
-- **Gry**: lista gier ze Steam, Epic i GOG z dyskiem, na którym leżą (gry na HDD są oznaczone). W komputerze z dwiema kartami (np. laptop) przycisk „Mocna karta…” ustawia grze kartę o wysokiej wydajności, tak samo jak Ustawienia → System → Ekran → Grafika. Pokazuje, który plik .exe się zmieni, zapisuje poprzednie ustawienie i da się to cofnąć.
-- **Pomiar płynności gry**: 30 sekund pomiaru uruchomionej gry: średnie FPS, 1% low, najdłuższa klatka i przycięcia (Intel PresentMon, open source, dołączony do instalatora; Windows pyta o zgodę administratora, bo tylko admin może czytać dane o klatkach). Przy okazji sprawdza, czy procesor zwalnia (licznik Windows) i czy karta NVIDIA zwalnia z gorąca. Zmierz raz bez i raz z Optymalizacją na czas gry, a Bolid uczciwie pokaże różnicę, także gdy jej nie ma.
-- **Awarie**: awarie gier, niebieskie ekrany, nagłe wyłączenia, resety sterownika karty i błędy sprzętu (WHEA) z ostatnich 30 dni, odczytane z dzienników Windows, z prostym wyjaśnieniem najczęstszej przyczyny. Tylko odczyt.
-- **Test pod obciążeniem** (przy teście połączenia): mierzy ping, gdy łącze jest zajęte pobieraniem i wysyłaniem (tzw. bufferbloat, czyli lagi „gdy ktoś ogląda Netflixa”), i daje ocenę A+–F z radą. Tylko po kliknięciu, zużywa do ok. 500 MB danych (speed.cloudflare.com) i mówi to przed startem.
-- **Raport na forum**: przycisk na pierwszej stronie składa sprzęt i wyniki sprawdzeń w tekst do wklejenia na forum. Bez numerów seryjnych i nazw; nic nie jest wysyłane.
-- Nowe sprawdzenia: **monitor podłączony do płyty głównej zamiast do karty**, **stan zdrowia dysków** (SMART przez Windows) i **gry na dysku HDD**.
-
-## Narzędzia
-
-- **Optymalizacja na czas gry**: jeden przełącznik, który włącza wszystko, co zwalnia zasoby dla gry (plan wysokiej wydajności, Tryb gry, wyłączone nagrywanie w tle, optymalizacje gier w oknie, wyższy priorytet gry) i zamyka zbędne programy w tle (przeglądarki, OneDrive, Spotify itp.). Przed włączeniem widzisz pełną listę i możesz odznaczyć, co chcesz. Wyłączenie przywraca wszystko, a zamknięte programy uruchamia ponownie. Programy dostają zwykłą prośbę o zamknięcie, więc zapytają o niezapisane pliki. Launchery gier (Steam, Epic, EA, Ubisoft) i Discord nie są zamykane.
-- **Test połączenia**: mierzy ping, skoki pingu (jitter) i utratę pakietów do Twojego routera i do dużych serwerów (Cloudflare, Google, Quad9), a potem mówi prostym językiem, gdzie jest problem: w Wi-Fi/sieci domowej czy u dostawcy internetu.
-- **Widget na ekranie**: małe okienko zawsze na wierzchu, które możesz przeciągnąć w dowolne miejsce (zapamiętuje pozycję). Pokazuje użycie CPU, GPU, RAM i pamięci karty oraz temperatury. Temperatura karty NVIDIA działa od razu; temperatury procesora i kart AMD/Intel Windows nie udostępnia bez dodatkowego sterownika, więc wtedy widać „—”.
-
-## Co sprawdza
-
-| Sprawdzenie | Co mówi |
+| Check | What it tells you |
 |---|---|
-| Taktowanie RAM | Czy pamięć działa na domyślnej prędkości (XMP/EXPO wyłączone?) i czy jest w trybie dwukanałowym |
-| Plan zasilania | Czy Windows nie ogranicza procesora trybem oszczędzania energii |
-| Tryb gry | Czy Game Mode jest włączony |
-| Sprzętowe planowanie GPU | Czy HAGS jest włączone (potrzebne m.in. do generowania klatek) |
-| Karta graficzna i ekran | Sterownik i czy monitor 144 Hz nie działa na 60 Hz |
-| Dyski | Czy gry są na SSD i czy dysk nie jest prawie pełny |
-| Zasilanie laptopa | Czy laptop nie gra na baterii |
-| Nagrywanie w tle | Czy Xbox Game Bar nie nagrywa ciągle w tle |
-| Optymalizacje gier w oknie | Czy Windows obniża opóźnienia gier w oknie bez ramki |
-| Przyspieszenie myszy | Czy „Zwiększ precyzję wskaźnika” jest włączone |
-| Programy przy starcie | Ile programów startuje razem z Windows |
-| Integralność pamięci | Informacja o kompromisie bezpieczeństwo / wydajność (bez nacisku na wyłączanie) |
-| Programy w tle | Lista typowych programów, które warto zamknąć przed grą |
-| Zajęta pamięć RAM | Ile RAM jest zajęte i które programy zajmują najwięcej |
-| Połączenie sieciowe | Kabel czy Wi-Fi, prędkość karty i programy zajmujące łącze (torrenty, chmura) |
-| Monitor podłączony do karty | Czy kabel monitora nie jest w płycie głównej (gra wtedy działa na słabej grafice zintegrowanej) |
-| Stan zdrowia dysków | Czy któryś dysk nie zgłasza ostrzeżenia SMART |
-| Gry na dysku SSD | Które gry leżą na wolnym dysku HDD |
-| Priorytet uruchomionej gry | Czy gra ma normalny priorytet; można go podnieść do „Wysoki” |
+| RAM speed | Whether memory runs at default speed (XMP/EXPO off?) and in dual channel |
+| Power plan | Whether Windows limits the CPU with a power-saving plan |
+| Game Mode | Whether Game Mode is on |
+| Hardware GPU scheduling | Whether HAGS is on (needed e.g. for frame generation) |
+| Graphics card and display | Driver, and whether a 144 Hz monitor is running at 60 Hz |
+| Drives | Whether games are on an SSD and whether a drive is almost full |
+| Laptop power | Whether the laptop is gaming on battery |
+| Background recording | Whether Xbox Game Bar keeps recording in the background |
+| Optimizations for windowed games | Whether Windows lowers latency for borderless windowed games |
+| Mouse acceleration | Whether "Enhance pointer precision" is on |
+| Startup programs | How many programs start with Windows |
+| Memory integrity | The security / performance trade-off explained (no push to turn it off) |
+| Background apps | Common apps worth closing before playing |
+| RAM in use | How much RAM is used and which programs use the most |
+| Network connection | Cable or Wi-Fi, adapter speed and apps using bandwidth (torrents, cloud sync) |
+| Monitor plugged into the GPU | Whether the monitor cable is in the motherboard (the game then runs on weak integrated graphics) |
+| Drive health | Whether any drive reports a SMART warning |
+| Games on an SSD | Which games sit on a slow HDD |
+| Running game priority | Whether the game has normal priority; it can be raised to "High" |
+| Anti-cheat requirements | Secure Boot, TPM, UEFI and VBS status for games like Valorant, CoD or FACEIT (Bolid never touches the BIOS) |
+| CPU health | Known issues such as affected Intel 13th/14th gen CPUs or an outdated BIOS for your CPU |
 
-Pełna lista pomysłów, z podziałem na to, co działa, a co jest mitem: [docs/FUNKCJE.md](docs/FUNKCJE.md).
+The full list of ideas, split into what works and what is a myth: [docs/FUNKCJE.md](docs/FUNKCJE.md) (in Polish).
 
-## Dlaczego możesz mu zaufać
+## Why you can trust it
 
-- **Najpierw pokazuje, potem pyta.** Każda przyszła zmiana będzie widoczna przed zastosowaniem.
-- **Wszystko da się cofnąć.** Poprzednie wartości są zapisywane, a jeden przycisk przywraca stan sprzed zmian.
-- **Nie wysyła żadnych danych.** Brak telemetrii i brak konta. Jedyny ruch w sieci to zwykły ping, i to tylko po kliknięciu „Sprawdź połączenie”.
-- **Bez sterowników jądra i bez grzebania w BIOS-ie.**
-- **Bez obietnic typu „+200 FPS”.** Przy każdym ustawieniu jest uczciwy opis, ile realnie daje.
-- **Otwarty kod.** Każdy może sprawdzić, co robi aplikacja.
+- **It shows first, then asks.** Every change is visible before it is applied.
+- **Everything can be undone.** Previous values are saved, and one button restores the state from before the changes.
+- **It sends no data.** No telemetry and no account. Network traffic happens only when you click a network test.
+- **No kernel drivers and no BIOS tweaking.**
+- **No "+200 FPS" promises.** Every setting comes with an honest description of what it really gives.
+- **Open source.** Anyone can check what the app does.
 
-## Pobieranie (Windows 10/11)
+## Download (Windows 10/11)
 
-1. Kliknij **[Pobierz Bolid-setup.exe](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)** (zawsze najnowsza wersja) albo wejdź w zakładkę **[Releases](https://github.com/Racosti/Bolid/releases/latest)**.
-2. Uruchom pobrany plik.
-3. Windows może pokazać „System Windows ochronił ten komputer”, bo instalator nie ma jeszcze płatnego podpisu. Kliknij **Więcej informacji → Uruchom mimo to**.
+1. Click **[Download Bolid-setup.exe](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe)** (always the latest version) or open the **[Releases](https://github.com/Racosti/Bolid/releases/latest)** page.
+2. Run the downloaded file.
+3. Windows may show "Windows protected your PC" because the installer doesn't have a paid signature yet. Click **More info → Run anyway**.
 
-Plik `.msi` to ta sama aplikacja, przydatna dla administratorów. Nowa wersja instalatora pojawia się w Releases sama po każdej zmianie w gałęzi `main` (można też ręcznie: **Actions → Release → Run workflow**).
+The `.msi` file is the same app, handy for admins. A new installer appears in Releases automatically after every change on the `main` branch (or manually: **Actions → Release → Run workflow**).
 
-> **English:** [download Bolid-setup.exe](https://github.com/Racosti/Bolid/releases/latest/download/Bolid-setup.exe) (always the latest version) or browse the **Releases** page. Bolid is Windows-only.
+## For developers
 
-## Dla programistów
-
-Aplikacja jest w Rust + [Tauri 2](https://tauri.app). Interfejs to zwykły HTML/CSS/JS w folderze `ui/`, logika w `src-tauri/src/checks/` (jeden plik na jedno sprawdzenie).
+The app is written in Rust + [Tauri 2](https://tauri.app). The UI is plain HTML/CSS/JS in `ui/`, the logic is in `src-tauri/src/checks/` (one file per check).
 
 ```sh
 npm install
-npm run dev      # uruchom w trybie deweloperskim (Windows)
-npm run build    # zbuduj instalator
+npm run dev      # run in development mode (Windows)
+npm run build    # build the installer
 ```
 
-Licencja: MIT.
+License: MIT.
 
-Jeśli Bolid oszczędził Ci trochę nerwów przed grą, [zostaw gwiazdkę](https://github.com/Racosti/Bolid) albo zgłoś pomysł w [Issues](https://github.com/Racosti/Bolid/issues).
+If Bolid saved you some frustration before a game, [leave a star](https://github.com/Racosti/Bolid) or share an idea in [Issues](https://github.com/Racosti/Bolid/issues).
