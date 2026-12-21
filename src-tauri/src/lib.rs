@@ -82,13 +82,13 @@ async fn display_answer(keep: bool, lang: String) {
 #[tauri::command]
 async fn revert_fix(id: String, lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::revert(&id)
+    auto::undo(&id)
 }
 
 #[tauri::command]
 async fn revert_all(lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::revert_all()
+    auto::undo_all()
 }
 
 /// Everything Bolid has changed and not yet undone.

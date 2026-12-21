@@ -37,6 +37,9 @@ pub struct Tracker {
     candidate: Option<String>,
     count: u32,
     missing: u32,
+    /// Launchers that already handed over to the game. Closing the game brings
+    /// them back to the front, which is not playing.
+    left_behind: Vec<String>,
 }
 
 impl Tracker {
@@ -45,6 +48,8 @@ impl Tracker {
     /// Steam folder in the background don't.
     pub fn step(&mut self, games: &[(u32, String)], foreground: Option<u32>) -> Event {
         let front = foreground.and_then(|pid| games.iter().find(|g| g.0 == pid)).map(|g| g.1.clone());
+        self.left_behind.retain(|l| games.iter().any(|g| g.1 == *l));
+        let front = front.filter(|f| !self.left_behind.contains(f));
         // How long the same game has been in front.
         if front.is_none() || front != self.candidate {
             self.count = 0;
@@ -68,6 +73,9 @@ impl Tracker {
         match &self.candidate {
             // The launcher may be gone already, or stay open behind the game.
             Some(next) if next != active && (!running || self.count >= SEEN) => {
+                if running {
+                    self.left_behind.push(active.clone());
+                }
                 self.active = Some(next.clone());
                 self.missing = 0;
                 Event::Switched(next.clone())
@@ -81,7 +89,7 @@ impl Tracker {
                 if self.missing < GONE {
                     return Event::None;
                 }
-                *self = Tracker::default();
+                *self = Tracker { left_behind: std::mem::take(&mut self.left_behind), ..Default::default() };
                 Event::Stopped
             }
         }
@@ -98,6 +106,9 @@ impl Tracker {
 pub struct Session {
     pub game: String,
     pub since: u64,
+    /// Steps the user undid by hand meanwhile: not taken again in this session.
+    #[serde(default)]
+    pub declined: Vec<String>,
 }
 
 /// Held while optimization is switched on or off, by hand or automatically,
@@ -161,8 +172,9 @@ fn start(game: &str, switched: bool) {
         _ => {}
     }
     // Written first, so a crash half-way still gets cleaned up.
-    let since = current.map_or_else(fixes::now, |s| s.since);
-    if let Err(e) = mark(&Session { game: game.to_string(), since }) {
+    let (since, declined) = current.map_or_else(|| (fixes::now(), vec![]), |s| (s.since, s.declined));
+    let steps: Vec<String> = settings.auto_steps.into_iter().filter(|s| !declined.contains(s)).collect();
+    if let Err(e) = mark(&Session { game: game.to_string(), since, declined }) {
         return set_errors(vec![e]);
     }
     fixes::log(&format!("AUTO on: {game}"));
@@ -171,7 +183,7 @@ fn start(game: &str, switched: bool) {
     if switched && fixes::list().is_ok_and(|c| c.iter().any(|c| c.boost && c.check_id == "game_priority")) {
         errors.extend(fixes::revert("game_priority").err());
     }
-    errors.extend(boost::on_auto(&settings.auto_steps));
+    errors.extend(boost::on_auto(&steps));
     set_errors(errors);
 }
 
@@ -214,6 +226,27 @@ pub fn manual_off() -> Result<(), String> {
     boost::off()?;
     unmark();
     set_errors(vec![]);
+    Ok(())
+}
+
+/// "Undo" on the list of changes. In a session the step is not taken again.
+pub fn undo(id: &str) -> Result<(), String> {
+    fixes::revert(id)?;
+    let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(mut s) = session() {
+        s.declined.push(id.to_string());
+        mark(&s)?;
+    }
+    Ok(())
+}
+
+/// "Undo all" on the list of changes also ends the session.
+pub fn undo_all() -> Result<(), String> {
+    fixes::revert_all()?;
+    let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    if !boost_active() {
+        unmark();
+    }
     Ok(())
 }
 
@@ -279,12 +312,15 @@ pub fn watch(changed: impl Fn()) {
     };
     let mut tracker = Tracker::default();
     if let Some(s) = session() {
-        // Left over from last time (crash, power cut, restart).
-        let games = running_games(&mut sys);
-        if games.iter().any(|g| g.1 == s.game) {
+        // Left over from last time (crash, power cut, restart). It goes on only
+        // if the same game never stopped; after a new sign-in the settings go
+        // back first and the game starts a fresh session.
+        let same_login = s.since > signed_in_at();
+        let running = running_games(&mut sys).iter().any(|g| g.1 == s.game);
+        if crate::settings::get().auto_on && same_login && running {
             tracker.resume(s.game);
         } else {
-            stop(s.since > signed_in_at());
+            stop(same_login);
             changed();
         }
     }
@@ -407,9 +443,15 @@ mod tests {
         assert_eq!(t.step(&both, Some(2)), Event::None);
         assert_eq!(t.step(&both, Some(2)), Event::Switched("game.exe".into()));
         let lobby = g(&[(1, "lobby.exe")]);
-        // In the background it doesn't count.
-        assert_eq!(t.step(&lobby, None), Event::None);
-        assert_eq!(t.step(&lobby, None), Event::None);
-        assert_eq!(t.step(&lobby, None), Event::Stopped);
+        // Windows brings the launcher back to the front when the game closes.
+        assert_eq!(t.step(&lobby, Some(1)), Event::None);
+        assert_eq!(t.step(&lobby, Some(1)), Event::None);
+        assert_eq!(t.step(&lobby, Some(1)), Event::Stopped);
+        for _ in 0..5 {
+            assert_eq!(t.step(&lobby, Some(1)), Event::None);
+        }
+        // The next match does.
+        t.step(&both, Some(2));
+        assert_eq!(t.step(&both, Some(2)), Event::Started("game.exe".into()));
     }
 }

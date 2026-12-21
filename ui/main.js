@@ -448,6 +448,7 @@ async function boostClick() {
   } catch (e) {
     fail(e);
   }
+  await loadSettings();
   await Promise.all([refreshBoost(), loadChanges(), loadChecks()]);
 }
 
@@ -1441,6 +1442,7 @@ async function undo(fn) {
   } catch (e) {
     fail(e);
   }
+  await loadSettings();
   await Promise.all([loadChanges(), loadChecks(), refreshBoost(), loadStartup(), state.games !== null ? loadGames() : null]);
 }
 
@@ -1534,7 +1536,7 @@ async function checkUpdate(quiet = false, retries = 3) {
     if (quiet && state.update.newer) toast(s.updToast(state.update.newer));
   } catch (e) {
     if (!quiet) fail(e);
-    else if (retries > 0) setTimeout(() => checkUpdate(true, retries - 1), 10 * 60 * 1000);
+    else if (retries > 0) setTimeout(() => state.settings?.check_updates && !state.update && checkUpdate(true, retries - 1), 10 * 60 * 1000);
   } finally {
     btn.disabled = false;
     btn.textContent = S().updCheck;
@@ -1689,10 +1691,13 @@ async function init() {
     clearTimeout(liveTimer);
   });
   // Started hidden with Windows: the full check waits until the window opens.
-  const shown = () => {
+  const shown = async () => {
     state.hidden = false;
     if (!scanned) {
       scanned = true;
+      stale = false;
+      pollLive();
+      await loadSettings();
       loadAll();
     } else if (stale) refreshAuto();
     pollLive();
@@ -1701,8 +1706,8 @@ async function init() {
 
   state.hidden = !(await invoke("window_visible").catch(() => true));
   showPage("home");
-  await loadSettings();
-  if (!state.hidden && !scanned) shown();
+  if (!state.hidden && !scanned) await shown();
+  else await loadSettings();
   if (state.settings?.check_updates) checkUpdate(true);
 }
 

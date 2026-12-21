@@ -199,7 +199,9 @@ fn off_with(relaunch: bool) -> Result<(), String> {
     let changes = store::load()?;
     let mut errors = vec![];
     for c in changes.iter().rev().filter(|c| c.boost) {
-        if let Err(e) = super::revert_with(&c.check_id, relaunch) {
+        // A raised priority may drop off the list by itself when the game closes.
+        let undone = super::revert_with(&c.check_id, relaunch);
+        if let Some(e) = undone.err().filter(|_| super::is_applied(&c.check_id)) {
             errors.push(format!("{}: {e}", c.title));
         }
     }
