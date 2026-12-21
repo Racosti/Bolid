@@ -4,7 +4,7 @@ const UI = {
   pl: {
     navSettings: "Ustawienia",
     tabUpgrade: "Co wymienić",
-    setSub: "Wszystko tutaj jest wyłączone, dopóki sam tego nie włączysz.",
+    setSub: "Wszystko tutaj jest wyłączone, dopóki tego nie włączysz.",
     autoTitle: "Tryb automatyczny",
     autoHint: "Bolid sam włącza optymalizację, gdy zaczynasz grać, i cofa ją po zamknięciu gry. Robi tylko to, co zatwierdzisz na liście. Rozpoznaje gry ze Steam, Epic, GOG i folderów z grami.",
     autoOff: "Wyłączony.",

@@ -447,3 +447,6 @@ dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur
 .tips li::marker { color: var(--amber); font-weight: 600; }
 .tips p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; text-wrap: pretty; }
 .tips .empty { list-style: none; margin-left: -20px; color: var(--faint); }
+#up-games .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#up-games .tag { flex: none; }
+#page-settings .card-title .btn-row { flex: none; justify-content: flex-end; margin-top: 0; }
