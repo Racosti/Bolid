@@ -113,6 +113,21 @@ pub fn load() -> Result<Vec<Change>, String> {
     }
 }
 
+/// One lock for every read-modify-write of changes.json. Fixes run in parallel
+/// (e.g. "Fix everything" waiting for the admin prompt while the user switches
+/// a startup app off), so each update reads the file again under this lock;
+/// otherwise one would overwrite the other's record and lose its undo steps.
+static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Read the list, change it and save it, without another update in between.
+pub fn update<R>(f: impl FnOnce(&mut Vec<Change>) -> Result<R, String>) -> Result<R, String> {
+    let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut changes = load()?;
+    let r = f(&mut changes)?;
+    save(&changes)?;
+    Ok(r)
+}
+
 pub fn save(changes: &[Change]) -> Result<(), String> {
     std::fs::create_dir_all(dir()).map_err(|e| e.to_string())?;
     // Write to a temp file first so a crash can never leave a half-written backup.

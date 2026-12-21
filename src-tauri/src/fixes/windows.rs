@@ -166,12 +166,13 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                     .map(|n| n.to_string_lossy().to_lowercase())
                     .unwrap_or_default();
                 if !running_names().contains(&name) {
-                    std::process::Command::new(exe).args(args).spawn().map_err(|e| {
-                        t(
-                            format!("Nie udało się uruchomić {exe}: {e}"),
-                            format!("Could not start {exe}: {e}"),
-                        )
-                    })?;
+                    // Apps that updated meanwhile (Teams, Spotify, Discord keep
+                    // the version in the folder name) or Store apps may not start
+                    // from the saved path. That must not block the rest of the
+                    // undo forever: log it and go on; the user starts it from Start.
+                    if let Err(e) = std::process::Command::new(exe).args(args).spawn() {
+                        crate::fixes::log(&format!("RELAUNCH skipped, could not start {exe}: {e}"));
+                    }
                 }
             }
         }
@@ -209,23 +210,22 @@ fn hklm_dword(path: &str, name: &str) -> Option<u32> {
 pub fn set_hklm_dword(path: &str, name: &str, value: Option<u32>, restore_point: bool) -> Result<(), String> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
-    // Only fixed paths and names from Bolid's own code reach this script.
+    // Only fixed paths and names from Bolid's own code reach this command.
+    // It is passed straight to cmd.exe, never written to a file first: a
+    // script in the user's Temp folder could be swapped by another program
+    // between writing it and the admin prompt.
     let key = format!(r"HKLM\{path}");
     let reg = match value {
         Some(v) => format!(r#"reg add "{key}" /v "{name}" /t REG_DWORD /d {v} /f"#),
         None => format!(r#"reg delete "{key}" /v "{name}" /f"#),
     };
-    let mut body = String::from("@echo off\r\n");
+    let mut cmd = String::from("/c ");
     if restore_point {
-        body += "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Checkpoint-Computer -Description 'Bolid' -RestorePointType MODIFY_SETTINGS\" >nul 2>&1\r\n";
+        cmd += "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Checkpoint-Computer -Description 'Bolid' -RestorePointType MODIFY_SETTINGS\" >nul 2>&1 & ";
     }
-    body += &reg;
-    body += "\r\n";
-    let script = std::env::temp_dir().join(format!("bolid-admin-{}.cmd", std::process::id()));
-    std::fs::write(&script, body).map_err(|e| e.to_string())?;
-    let handle = crate::shell::run_elevated("cmd.exe", &format!("/c \"\"{}\"\"", script.display()));
+    cmd += &reg;
+    let handle = crate::shell::run_elevated("cmd.exe", &cmd);
     let Some(h) = handle else {
-        let _ = std::fs::remove_file(&script);
         return Err(t(
             "Bez zgody administratora nie mogę tego zmienić. Nic nie zostało zmienione.",
             "Without administrator permission I can't change this. Nothing was changed.",
@@ -233,10 +233,10 @@ pub fn set_hklm_dword(path: &str, name: &str, value: Option<u32>, restore_point:
     };
     // SAFETY: valid process handle, closed right after.
     unsafe {
-        WaitForSingleObject(h, 120_000);
+        // A restore point can take several minutes.
+        WaitForSingleObject(h, 600_000);
         CloseHandle(h);
     }
-    let _ = std::fs::remove_file(&script);
     if hklm_dword(path, name) == value {
         crate::fixes::log(&format!("ADMIN {key}\\{name} = {value:?} (restore point: {restore_point})"));
         Ok(())

@@ -55,13 +55,14 @@ function toast(msg, isErr = false) {
 const fail = (e) => toast(`${S().error}: ${e}`, true);
 
 // One dialog for every confirmation. Resolves true when the user clicks OK.
-function ask({ title, body, note, ok, danger = false }) {
+function ask({ title, body, note, ok, cancel, danger = false }) {
   const dlg = $("ask");
   $("ask-title").textContent = title;
   $("ask-body").replaceChildren(...(body ? [body] : []));
   $("ask-note").textContent = note || "";
   const okBtn = $("ask-ok");
   okBtn.textContent = ok || S().apply;
+  $("ask-cancel").textContent = cancel || S().cancel;
   okBtn.classList.toggle("danger", danger);
   return new Promise((resolve) => {
     const done = (v) => {
@@ -257,7 +258,27 @@ async function confirmFix(r) {
   } catch (e) {
     fail(e);
   }
+  await confirmDisplay();
   await Promise.all([loadChecks(), loadChanges(), refreshBoost()]);
+}
+
+// After a new refresh rate: "keep it?". Without an answer the backend puts the
+// old one back after 15 s (the screen may have gone dark), and this closes too.
+async function confirmDisplay() {
+  if (!(await invoke("display_pending").catch(() => false))) return;
+  const s = S();
+  const secs = 15;
+  const dlg = $("ask");
+  const timer = setTimeout(() => dlg.open && dlg.close(), secs * 1000);
+  const keep = await ask({
+    title: s.displayKeepTitle,
+    body: el("p", null, s.displayKeepBody),
+    note: s.displayKeepNote(secs),
+    ok: s.displayKeep,
+    cancel: s.displayBack,
+  });
+  clearTimeout(timer);
+  await invoke("display_answer", { keep, lang }).catch(fail);
 }
 
 /* ---------- Fix everything ---------- */
@@ -345,6 +366,7 @@ async function fixAll() {
   } catch (e) {
     errors.push(String(e));
   }
+  await confirmDisplay();
   btn.disabled = false;
   if (errors.length) fail(`${s.fixAllPartial(done)}\n${errors.join("\n")}`);
   else toast(s.fixAllDone(done));

@@ -286,16 +286,16 @@ mod platform {
         let stamp = crate::fixes::now();
         let etl = dir.join(format!("bolid-net-{stamp}.etl"));
         let xml = dir.join(format!("bolid-net-{stamp}.xml"));
-        let script = dir.join(format!("bolid-net-{stamp}.cmd"));
-        let body = format!(
-            "@echo off\r\nlogman stop BolidNet -ets >nul 2>&1\r\nlogman start BolidNet -p {{7DD42A49-5329-4832-8DFD-43D979153A88}} 0x30 0xff -ets -o \"{etl}\" >nul\r\nping -n 7 127.0.0.1 >nul\r\nlogman stop BolidNet -ets >nul\r\ntracerpt \"{etl}\" -o \"{xml}\" -of XML -y >nul\r\n",
+        // Passed straight to cmd.exe, never as a script file in Temp that
+        // another program could swap before the admin prompt.
+        let cmd = format!(
+            "/c logman stop BolidNet -ets >nul 2>&1 & logman start BolidNet -p {{7DD42A49-5329-4832-8DFD-43D979153A88}} 0x30 0xff -ets -o \"{etl}\" >nul & ping -n 7 127.0.0.1 >nul & logman stop BolidNet -ets >nul & tracerpt \"{etl}\" -o \"{xml}\" -of XML -y >nul",
             etl = etl.display(),
             xml = xml.display()
         );
-        std::fs::write(&script, body).map_err(|e| e.to_string())?;
-        let handle = crate::shell::run_elevated("cmd.exe", &format!("/c \"\"{}\"\"", script.display()));
+        let handle = crate::shell::run_elevated("cmd.exe", &cmd);
         let cleanup = || {
-            for f in [&etl, &xml, &script] {
+            for f in [&etl, &xml] {
                 let _ = std::fs::remove_file(f);
             }
         };

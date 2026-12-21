@@ -88,6 +88,17 @@ pub fn candidates(name: &str, install_location: &str) -> Vec<String> {
     out
 }
 
+/// Does a leftover name also belong to a program that is still installed?
+/// E.g. after removing "Python 3.11", `Software\Python` still holds the
+/// registration of Python 3.12.
+pub fn shared_with_installed(name: &str, installed: &[String]) -> bool {
+    let n = name.to_lowercase();
+    installed.iter().any(|p| {
+        let c = clean_name(p).to_lowercase();
+        c == n || c.starts_with(&format!("{n} "))
+    })
+}
+
 fn same(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
 }
@@ -227,18 +238,21 @@ mod win {
     pub fn reg_items(snap: &crate::programs::Snapshot) -> Vec<Item> {
         let names = candidates(&snap.name, &snap.install_location);
         let publisher = clean_name(&snap.publisher);
-        let mut paths: Vec<String> = vec![];
+        let installed: Vec<String> = crate::programs::list().into_iter().map(|p| p.name).collect();
+        let mut paths: Vec<(String, bool)> = vec![];
         for n in &names {
-            paths.push(format!(r"Software\{n}"));
+            let shared = shared_with_installed(n, &installed);
+            paths.push((format!(r"Software\{n}"), shared));
             if publisher.chars().count() >= 3
                 && !publisher.eq_ignore_ascii_case(n)
                 && !GENERIC.contains(&publisher.to_lowercase().as_str())
             {
-                paths.push(format!(r"Software\{publisher}\{n}"));
+                paths.push((format!(r"Software\{publisher}\{n}"), shared));
             }
         }
         let mut out: Vec<Item> = vec![];
-        for p in &paths {
+        for (p, shared) in &paths {
+            let shared = *shared;
             if RegKey::predef(HKEY_CURRENT_USER).open_subkey(p).is_ok() {
                 let full = format!(r"HKEY_CURRENT_USER\{p}");
                 if !out.iter().any(|i| i.path.eq_ignore_ascii_case(&full)) {
@@ -248,11 +262,18 @@ mod win {
                         path: full,
                         size: 0,
                         can_remove: true,
-                        default_on: true,
-                        note: t(
-                            "Najpierw zapiszę kopię zapasową; cofniesz to w Historii zmian.",
-                            "A backup is saved first; undo it in Change history.",
-                        ),
+                        default_on: !shared,
+                        note: if shared {
+                            t(
+                                "Domyślnie odznaczone: inny zainstalowany program ma tę samą nazwę i może używać tego klucza. Najpierw zapiszę kopię zapasową; cofniesz to w Historii zmian.",
+                                "Unticked by default: another installed program has the same name and may use this key. A backup is saved first; undo it in Change history.",
+                            )
+                        } else {
+                            t(
+                                "Najpierw zapiszę kopię zapasową; cofniesz to w Historii zmian.",
+                                "A backup is saved first; undo it in Change history.",
+                            )
+                        },
                     });
                 }
             }
@@ -421,6 +442,15 @@ mod tests {
         assert_eq!(clean_name("Discord"), "Discord");
         assert_eq!(clean_name("VLC media player v3.0.21"), "VLC media player");
         assert_eq!(clean_name("2048"), "2048");
+    }
+
+    #[test]
+    fn spots_names_shared_with_installed_programs() {
+        let installed = vec!["Python 3.12.1 (64-bit)".to_string(), "Discord".to_string()];
+        assert!(shared_with_installed("Python", &installed));
+        assert!(shared_with_installed("discord", &installed));
+        assert!(!shared_with_installed("Spotify", &installed));
+        assert!(!shared_with_installed("Py", &installed));
     }
 
     #[test]

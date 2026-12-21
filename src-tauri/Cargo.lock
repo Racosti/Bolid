@@ -172,7 +172,7 @@ dependencies = [
 
 [[package]]
 name = "bolid"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "serde",
  "serde_json",

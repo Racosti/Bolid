@@ -213,26 +213,22 @@ fn close_apps(browsers: bool) -> Result<(), String> {
             format!(" (still running: {})", still_running.join(", ")),
         );
     }
-    let mut changes = store::load()?;
-    super::record(
-        &mut changes,
-        Change {
-            check_id: if browsers { CLOSE_BROWSERS } else { CLOSE_APPS }.into(),
-            title: if browsers {
-                t("Zamknięte przeglądarki", "Closed web browsers")
-            } else {
-                t("Zamknięte programy w tle", "Closed background apps")
-            },
-            before: t(
-                format!("Uruchomione: {}", apps.join(", ")),
-                format!("Running: {}", apps.join(", ")),
-            ),
-            after,
-            applied_at: store::now(),
-            boost: true,
-            undo,
+    super::record(Change {
+        check_id: if browsers { CLOSE_BROWSERS } else { CLOSE_APPS }.into(),
+        title: if browsers {
+            t("Zamknięte przeglądarki", "Closed web browsers")
+        } else {
+            t("Zamknięte programy w tle", "Closed background apps")
         },
-    )
+        before: t(
+            format!("Uruchomione: {}", apps.join(", ")),
+            format!("Running: {}", apps.join(", ")),
+        ),
+        after,
+        applied_at: store::now(),
+        boost: true,
+        undo,
+    })
 }
 
 #[cfg(not(windows))]

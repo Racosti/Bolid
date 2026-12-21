@@ -11,6 +11,7 @@ use crate::checks::{t, CheckResult};
 use serde::{Deserialize, Serialize};
 
 pub mod boost;
+pub mod display_guard;
 mod store;
 #[cfg(windows)]
 mod windows;
@@ -139,8 +140,8 @@ pub fn preview(r: &CheckResult) -> Option<FixPreview> {
         "display" => (
             crate::checks::display::plan_text(&crate::checks::display::plans()),
             t(
-                "Działa od razu, ekran na chwilę mignie. Jeśli obraz zniknie, poczekaj 15 sekund albo cofnij zmianę w Historii zmian.",
-                "Takes effect immediately; the screen blinks once. If the picture goes away, wait 15 seconds or undo it in the list of changes.",
+                "Działa od razu, ekran na chwilę mignie. Potem Bolid zapyta, czy obraz jest w porządku; jeśli nie odpowiesz w 15 sekund (np. ekran zgasł), sam wróci do poprzedniego odświeżania.",
+                "Takes effect immediately; the screen blinks once. Then Bolid asks whether the picture is fine; if you don't answer within 15 seconds (e.g. the screen went dark), it goes back to the previous refresh rate on its own.",
             ),
         ),
         "background_apps" | "ram_usage" => (
@@ -233,12 +234,8 @@ pub fn apply_many(ids: &[String]) -> (Vec<String>, Vec<String>) {
 pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change, String> {
     let check_id = current.id;
     prune_finished();
-    let mut changes = store::load()?;
-    if changes.iter().any(|c| c.check_id == check_id) {
-        return Err(t(
-            "Ta zmiana jest już zastosowana. Cofnij ją, zanim zastosujesz ponownie.",
-            "This change is already applied. Undo it before applying again.",
-        ));
+    if is_applied(check_id) {
+        return Err(already_applied());
     }
     let preview = preview(current).ok_or_else(|| {
         t(
@@ -257,14 +254,45 @@ pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change,
         boost,
         undo,
     };
-    record(&mut changes, change.clone())?;
+    record(change.clone())?;
+    if check_id == "display" {
+        display_guard::start();
+    }
     Ok(change)
 }
 
-/// Save a change that has just been made and log it.
-pub(crate) fn record(changes: &mut Vec<Change>, change: Change) -> Result<(), String> {
-    changes.push(change.clone());
-    store::save(changes)?;
+fn already_applied() -> String {
+    t(
+        "Ta zmiana jest już zastosowana. Cofnij ją, zanim zastosujesz ponownie.",
+        "This change is already applied. Undo it before applying again.",
+    )
+}
+
+/// Save a change that has just been made and log it. If it can't be saved,
+/// the change is undone right away: nothing may stay changed without a record.
+pub(crate) fn record(change: Change) -> Result<(), String> {
+    let saved = store::update(|changes| {
+        changes.push(change.clone());
+        Ok(())
+    });
+    if let Err(e) = saved {
+        let undone = revert_platform(&change.undo);
+        store::log(&format!(
+            "NOT SAVED {}: {e}; undone right away: {}",
+            change.check_id,
+            if undone.is_ok() { "yes" } else { "no" }
+        ));
+        return Err(match undone {
+            Ok(()) => t(
+                format!("Nie udało się zapisać kopii zmiany ({e}), więc ją cofnąłem. Nic nie zostało zmienione."),
+                format!("Could not save the backup of this change ({e}), so it was undone. Nothing was changed."),
+            ),
+            Err(u) => t(
+                format!("Nie udało się zapisać kopii zmiany ({e}) ani jej cofnąć ({u})."),
+                format!("Could not save the backup of this change ({e}) nor undo it ({u})."),
+            ),
+        });
+    }
     store::log(&format!(
         "APPLY {}: {} -> {}",
         change.check_id, change.before, change.after
@@ -274,13 +302,17 @@ pub(crate) fn record(changes: &mut Vec<Change>, change: Change) -> Result<(), St
 
 /// Undo one change.
 pub fn revert(check_id: &str) -> Result<(), String> {
-    let mut changes = store::load()?;
-    let Some(pos) = changes.iter().position(|c| c.check_id == check_id) else {
+    let changes = store::load()?;
+    let Some(c) = changes.into_iter().find(|c| c.check_id == check_id) else {
         return Err(t("Nie ma takiej zmiany.", "No such change."));
     };
-    revert_platform(&changes[pos].undo)?;
-    let c = changes.remove(pos);
-    store::save(&changes)?;
+    // Undo can wait for an admin prompt, so the list is not locked meanwhile;
+    // the entry is removed afterwards from the list as it is then.
+    revert_platform(&c.undo)?;
+    store::update(|changes| {
+        changes.retain(|x| x.check_id != check_id);
+        Ok(())
+    })?;
     store::log(&format!("UNDO {}: back to {}", c.check_id, c.before));
     Ok(())
 }
@@ -310,18 +342,13 @@ pub fn list() -> Result<Vec<Change>, String> {
 /// the game closes, so there is nothing left to undo and it may be set again
 /// for the next game.
 pub(crate) fn prune_finished() {
-    let Ok(changes) = store::load() else { return };
-    let keep: Vec<Change> = changes
-        .iter()
-        .filter(|c| !c.undo.iter().all(finished))
-        .cloned()
-        .collect();
-    if keep.len() != changes.len() {
+    let _ = store::update(|changes| {
         for c in changes.iter().filter(|c| c.undo.iter().all(finished)) {
             store::log(&format!("ENDED {}: the program closed, nothing to undo", c.check_id));
         }
-        let _ = store::save(&keep);
-    }
+        changes.retain(|c| !c.undo.iter().all(finished));
+        Ok(())
+    });
 }
 
 fn finished(u: &Undo) -> bool {
@@ -344,7 +371,6 @@ pub(crate) fn log(line: &str) {
 
 /// Record a change that has already been made, with the steps that undo it.
 pub(crate) fn record_done(id: &str, title: String, before: String, after: String, undo: Vec<Undo>) -> Result<Change, String> {
-    let mut changes = store::load()?;
     let change = Change {
         check_id: id.to_string(),
         title,
@@ -354,7 +380,7 @@ pub(crate) fn record_done(id: &str, title: String, before: String, after: String
         boost: false,
         undo,
     };
-    record(&mut changes, change.clone())?;
+    record(change.clone())?;
     Ok(change)
 }
 
@@ -385,12 +411,8 @@ pub(crate) fn apply_reg_change(
     name: &str,
     value: RegVal,
 ) -> Result<Change, String> {
-    let mut changes = store::load()?;
-    if changes.iter().any(|c| c.check_id == id) {
-        return Err(t(
-            "Ta zmiana jest już zastosowana. Cofnij ją, zanim zastosujesz ponownie.",
-            "This change is already applied. Undo it before applying again.",
-        ));
+    if is_applied(id) {
+        return Err(already_applied());
     }
     let undo = windows::set_value(path, name, value)?;
     let change = Change {
@@ -402,7 +424,7 @@ pub(crate) fn apply_reg_change(
         boost: false,
         undo: vec![undo],
     };
-    record(&mut changes, change.clone())?;
+    record(change.clone())?;
     Ok(change)
 }
 
