@@ -61,6 +61,19 @@ async fn apply_fixes(ids: Vec<String>, lang: String) -> FixAllReport {
     FixAllReport { done, errors }
 }
 
+/// Is a new refresh rate waiting for "keep it?" (it goes back on its own after 15 s).
+#[tauri::command]
+async fn display_pending() -> bool {
+    fixes::display_guard::pending()
+}
+
+/// The user's answer to "keep the new refresh rate?".
+#[tauri::command]
+async fn display_answer(keep: bool, lang: String) {
+    i18n::set_language(&lang);
+    fixes::display_guard::answer(keep)
+}
+
 #[tauri::command]
 async fn revert_fix(id: String, lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
@@ -317,6 +330,8 @@ pub fn run() {
             system_language,
             apply_fix,
             apply_fixes,
+            display_pending,
+            display_answer,
             revert_fix,
             revert_all,
             list_changes,
