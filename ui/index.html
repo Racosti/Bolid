@@ -13,7 +13,7 @@
       <div class="brand" data-tauri-drag-region>
         <span class="logo" aria-hidden="true"></span>
         <span data-tauri-drag-region>Bolid</span>
-        <span class="ver" data-tauri-drag-region>0.7</span>
+        <span class="ver" id="ver" data-tauri-drag-region></span>
       </div>
       <div class="winctl">
         <button id="win-min" class="wbtn" data-i18n-title="winMin"><svg viewBox="0 0 10 10"><path d="M1 5h8" /></svg></button>
@@ -36,6 +36,7 @@
       <button class="nav" data-page="disk"><i class="dot" id="dot-disk"></i><span data-i18n="navDisk"></span></button>
       <button class="nav" data-page="crashes"><i class="dot" id="dot-crashes"></i><span data-i18n="navCrashes"></span><b class="count" id="nav-crashes"></b></button>
       <button class="nav" data-page="history"><i class="dot" id="dot-history"></i><span data-i18n="navHistory"></span><b class="count muted" id="nav-history"></b></button>
+      <button class="nav" data-page="settings"><i class="dot" id="dot-settings"></i><span data-i18n="navSettings"></span></button>
       <div class="side-foot">
         <div class="lang" role="group" aria-label="Language">
           <button class="lang-btn" data-lang="pl">PL</button>
@@ -140,6 +141,7 @@
               <button class="seg-btn active" data-tab="library" data-i18n="tabLibrary"></button>
               <button class="seg-btn" data-tab="perf"><span data-i18n="tabPerf"></span><i class="dot tab-dot" id="dot-tab-perf"></i></button>
               <button class="seg-btn" data-tab="server" data-i18n="tabServer"></button>
+              <button class="seg-btn" data-tab="upgrade" data-i18n="tabUpgrade"></button>
             </div>
           </div>
         </header>
@@ -197,6 +199,24 @@
               <tbody id="server-rows"></tbody>
             </table>
             <ul class="leds" id="server-notes"></ul>
+          </div>
+        </div>
+
+        <div class="tab" data-panel="games:upgrade" hidden>
+          <div class="card">
+            <h2 data-i18n="upTitle"></h2>
+            <p class="sub small" data-i18n="upHint"></p>
+            <p class="verdict" id="up-status"></p>
+          </div>
+          <div class="grid2 grow">
+            <div class="card scroll-card">
+              <h2 data-i18n="upTips"></h2>
+              <ol class="tips" id="up-tips"></ol>
+            </div>
+            <div class="card scroll-card">
+              <h2 data-i18n="upGames"></h2>
+              <ul class="rows plain" id="up-games"></ul>
+            </div>
           </div>
         </div>
       </section>
@@ -304,6 +324,39 @@
           <button id="undo-all" class="secondary" data-i18n="undoAll"></button>
         </header>
         <ul class="rows scroll" id="changes-list"></ul>
+      </section>
+
+      <!-- Settings: automatic mode, start with Windows, Bolid's own updates -->
+      <section class="page scrolling" id="page-settings" hidden>
+        <header class="page-head">
+          <div><h1 data-i18n="navSettings"></h1><p class="sub" data-i18n="setSub"></p></div>
+        </header>
+        <div class="card" id="auto-card">
+          <div class="card-title">
+            <div><h2 data-i18n="autoTitle"></h2><p class="sub small" data-i18n="autoHint"></p></div>
+            <label class="switch"><input type="checkbox" id="auto-switch" data-i18n-label="autoTitle" /><span></span></label>
+          </div>
+          <p class="verdict" id="auto-status"></p>
+          <ul class="leds" id="auto-errors"></ul>
+          <div class="btn-row"><button id="auto-edit" class="small secondary" data-i18n="autoEdit"></button></div>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <div><h2 data-i18n="runTitle"></h2><p class="sub small" data-i18n="runHint"></p></div>
+            <label class="switch"><input type="checkbox" id="run-switch" data-i18n-label="runTitle" /><span></span></label>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title">
+            <div><h2 data-i18n="updTitle"></h2><p class="sub small" data-i18n="updHint"></p></div>
+            <div class="btn-row">
+              <button id="upd-check" class="small secondary" data-i18n="updCheck"></button>
+              <button id="upd-go" class="small" hidden></button>
+            </div>
+          </div>
+          <p class="verdict" id="upd-status" role="status"></p>
+          <label class="opt"><input type="checkbox" id="upd-auto" /><span data-i18n="updAuto"></span></label>
+        </div>
       </section>
     </main>
 

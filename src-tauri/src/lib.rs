@@ -1,4 +1,6 @@
+mod auto;
 mod autostart;
+mod battery;
 mod checks;
 mod cleaner;
 mod cooling;
@@ -15,8 +17,11 @@ mod leftovers;
 mod nettest;
 mod pdh;
 mod programs;
+mod settings;
 mod shell;
 mod specs;
+mod update;
+mod upgrade;
 
 use checks::CheckResult;
 use fixes::Change;
@@ -77,13 +82,13 @@ async fn display_answer(keep: bool, lang: String) {
 #[tauri::command]
 async fn revert_fix(id: String, lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::revert(&id)
+    auto::undo(&id)
 }
 
 #[tauri::command]
 async fn revert_all(lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::revert_all()
+    auto::undo_all()
 }
 
 /// Everything Bolid has changed and not yet undone.
@@ -110,13 +115,13 @@ async fn boost_state(lang: String) -> Result<fixes::boost::BoostState, String> {
 #[tauri::command]
 async fn boost_on(ids: Vec<String>, lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::boost::on(&ids)
+    auto::manual_on(&ids)
 }
 
 #[tauri::command]
 async fn boost_off(lang: String) -> Result<(), String> {
     i18n::set_language(&lang);
-    fixes::boost::off()
+    auto::manual_off()
 }
 
 /// Live CPU/GPU/RAM readings for the widget.
@@ -284,6 +289,141 @@ async fn specs() -> specs::Specs {
     specs::read()
 }
 
+/// The language the user sees. Also relabels the tray menu.
+#[tauri::command]
+async fn set_language(app: tauri::AppHandle, lang: String) {
+    i18n::set_language(&lang);
+    if let Some(m) = app.try_state::<TrayTexts>() {
+        let _ = m.open.set_text(tray_open_text());
+        let _ = m.quit.set_text(tray_quit_text());
+    }
+}
+
+/// False when Bolid started hidden by the clock: the page then waits with its scans.
+#[tauri::command]
+async fn window_visible(app: tauri::AppHandle) -> bool {
+    app.get_webview_window(MAIN).is_none_or(|w| w.is_visible().unwrap_or(true))
+}
+
+#[derive(serde::Serialize)]
+struct SettingsState {
+    version: &'static str,
+    auto: auto::State,
+    autorun: bool,
+    check_updates: bool,
+}
+
+#[tauri::command]
+async fn settings_state(lang: String) -> SettingsState {
+    i18n::set_language(&lang);
+    SettingsState {
+        version: update::CURRENT,
+        auto: auto::state(),
+        autorun: autostart::own_enabled(),
+        check_updates: settings::get().check_updates,
+    }
+}
+
+/// Switch automatic mode on with the steps the user left ticked, or off.
+#[tauri::command]
+async fn auto_set(on: bool, steps: Vec<String>, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    auto::configure(on, steps)
+}
+
+/// Start Bolid with Windows, hidden by the clock (recorded, undoable).
+#[tauri::command]
+async fn autorun_set(on: bool, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    autostart::set_own(on)
+}
+
+#[tauri::command]
+async fn check_updates_set(on: bool) -> Result<(), String> {
+    settings::update(|s| s.check_updates = on).map(|_| ())
+}
+
+/// Ask GitHub for the latest version. On click, or at start if the user chose so.
+#[tauri::command]
+async fn update_check(lang: String) -> Result<update::Status, String> {
+    i18n::set_language(&lang);
+    update::check()
+}
+
+/// Download, verify and start the installer of the version the user agreed to.
+#[tauri::command]
+async fn update_install(app: tauri::AppHandle, version: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    let installer = update::download(&version)?;
+    // The installer closes Bolid, so the game settings go back first.
+    auto::finish();
+    update::start_installer(&installer)?;
+    app.exit(0);
+    Ok(())
+}
+
+/// Which part holds this PC back, from the saved game measurements.
+#[tauri::command]
+async fn upgrade_advice(lang: String) -> upgrade::Advice {
+    i18n::set_language(&lang);
+    upgrade::advise(&gameperf::history())
+}
+
+const MAIN: &str = "main";
+/// Start hidden by the clock (used by Bolid's own startup entry).
+pub(crate) const TRAY_ARG: &str = "--tray";
+
+/* ---------- Icon by the clock ---------- */
+
+struct TrayTexts {
+    open: tauri::menu::MenuItem<tauri::Wry>,
+    quit: tauri::menu::MenuItem<tauri::Wry>,
+}
+
+fn tray_open_text() -> String {
+    i18n::t("Otwórz Bolid", "Open Bolid")
+}
+
+fn tray_quit_text() -> String {
+    i18n::t("Zakończ", "Quit")
+}
+
+fn show_main(app: &tauri::AppHandle) {
+    if let Some(w) = app.get_webview_window(MAIN) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+        let _ = app.emit_to(MAIN, "window-shown", ());
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let open = MenuItem::with_id(app, "open", tray_open_text(), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", tray_quit_text(), true, None::<&str>)?;
+    let mut tray = TrayIconBuilder::with_id("bolid")
+        .tooltip("Bolid")
+        .menu(&Menu::with_items(app, &[&open, &quit])?)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_main(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    app.manage(TrayTexts { open, quit });
+    Ok(())
+}
+
 const WIDGET: &str = "widget";
 
 fn widget_pos_file() -> std::path::PathBuf {
@@ -324,7 +464,29 @@ async fn widget_open(app: tauri::AppHandle) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     fixes::migrate_old_data();
-    tauri::Builder::default()
+    i18n::set_language(i18n::system_language());
+    let app = tauri::Builder::default()
+        // First, so a second Bolid stops before it does anything.
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|a| a == TRAY_ARG) {
+                show_main(app);
+            }
+        }))
+        .setup(|app| {
+            // Without the icon there would be no way back to a hidden window.
+            let tray = build_tray(app).is_ok();
+            if !tray || !std::env::args().any(|a| a == TRAY_ARG) {
+                show_main(app.handle());
+            }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                update::clean_up();
+                auto::watch(|| {
+                    let _ = handle.emit_to(MAIN, "auto-changed", ());
+                });
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             run_checks,
             system_language,
@@ -365,18 +527,36 @@ pub fn run() {
             specs,
             game_net_test,
             cooling_report,
-            cooling_run
+            cooling_run,
+            set_language,
+            window_visible,
+            settings_state,
+            auto_set,
+            autorun_set,
+            check_updates_set,
+            update_check,
+            update_install,
+            upgrade_advice
         ])
         .on_window_event(|window, event| {
-            // Closing the main window closes the widget too and quits.
+            // In automatic mode Bolid keeps watching for games from the tray.
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let app = window.app_handle();
+                if window.label() == MAIN && settings::get().auto_on && app.tray_by_id("bolid").is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    let _ = app.emit_to(MAIN, "window-hidden", ());
+                }
+            }
+            // Otherwise closing the main window closes the widget too and quits.
             if let tauri::WindowEvent::Destroyed = event {
-                if window.label() == "main" {
+                if window.label() == MAIN {
                     window.app_handle().exit(0);
                 }
                 // The widget's own X closes it too; tell the main window so
                 // its show/hide button stays right.
                 if window.label() == WIDGET {
-                    let _ = window.app_handle().emit_to("main", "widget-changed", false);
+                    let _ = window.app_handle().emit_to(MAIN, "widget-changed", false);
                 }
             }
             // Remember where the user put the widget.
@@ -390,6 +570,11 @@ pub fn run() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running Bolid");
+    app.run(|_, event| {
+        if let tauri::RunEvent::Exit = event {
+            auto::finish();
+        }
+    });
 }

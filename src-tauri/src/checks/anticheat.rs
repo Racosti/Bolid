@@ -18,6 +18,50 @@ pub struct State {
     /// Some(2) = TPM 2.0, Some(1) = only TPM 1.2, Some(0) = none found.
     pub tpm: Option<u8>,
     pub vbs: Option<bool>,
+    /// Secure Boot certificates from 2023 (the ones from 2011 expired in 2026).
+    pub certs: Certs,
+}
+
+/// Windows' own progress of the certificate change
+/// (`SecureBoot\Servicing\UEFICA2023Status`, documented in KB5068202).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub enum Certs {
+    #[default]
+    Unknown,
+    Old,
+    InProgress,
+    /// Windows tried and recorded an error; usually the BIOS needs an update.
+    Failed,
+    Updated,
+}
+
+pub fn certs(status: Option<&str>, error: Option<u32>) -> Certs {
+    match status {
+        Some(s) if s.eq_ignore_ascii_case("Updated") => Certs::Updated,
+        Some(_) if error.is_some_and(|e| e != 0) => Certs::Failed,
+        Some(s) if s.eq_ignore_ascii_case("InProgress") => Certs::InProgress,
+        Some(s) if s.eq_ignore_ascii_case("NotStarted") => Certs::Old,
+        _ => Certs::Unknown,
+    }
+}
+
+/// What to do about old certificates; None = nothing. Without Secure Boot
+/// they play no role yet.
+fn certs_advice(s: &State) -> Option<String> {
+    if s.secure_boot != Some(true) {
+        return None;
+    }
+    match s.certs {
+        Certs::Old | Certs::InProgress => Some(t(
+            "Certyfikaty Secure Boot z 2011 roku wygasły w 2026, a nowe nie są jeszcze w pełni wgrane. Zainstaluj wszystkie aktualizacje Windows i uruchom komputer ponownie: Windows wymienia je sam.",
+            "The Secure Boot certificates from 2011 expired in 2026 and the new ones are not fully in place yet. Install all Windows updates and restart the PC: Windows replaces them on its own.",
+        )),
+        Certs::Failed => Some(t(
+            "Windows próbował wymienić certyfikaty Secure Boot z 2011 roku (wygasły w 2026), ale zapisał błąd. Zwykle pomaga aktualizacja BIOS ze strony producenta płyty lub laptopa. Bolid nie zmienia BIOS-u.",
+            "Windows tried to replace the Secure Boot certificates from 2011 (they expired in 2026) but recorded an error. A BIOS update from the board or laptop maker usually helps. Bolid does not change the BIOS.",
+        )),
+        Certs::Unknown | Certs::Updated => None,
+    }
 }
 
 /// Games with these requirements. (name fragment to find it installed, label, needs secure boot, needs tpm).
@@ -57,7 +101,8 @@ pub fn status(s: &State, affected_installed: bool) -> Status {
     if unknown {
         Status::Unknown
     } else if missing(s).is_empty() {
-        Status::Ok
+        // The PC and games still start, so this is information, not an alarm.
+        if certs_advice(s).is_some() { Status::Info } else { Status::Ok }
     } else if affected_installed {
         Status::Warn
     } else {
@@ -108,6 +153,15 @@ pub fn build(s: State, installed: &[String], board: &str) -> CheckResult {
         format!("TPM: {tpm}"),
         format!("VBS: {}", yes_no(s.vbs)),
     ];
+    if s.secure_boot == Some(true) {
+        items.push(match s.certs {
+            Certs::Updated => t("Certyfikaty Secure Boot: nowe (2023)", "Secure Boot certificates: new (2023)"),
+            Certs::Old => t("Certyfikaty Secure Boot: stare (2011)", "Secure Boot certificates: old (2011)"),
+            Certs::InProgress => t("Certyfikaty Secure Boot: Windows je wymienia", "Secure Boot certificates: Windows is replacing them"),
+            Certs::Failed => t("Certyfikaty Secure Boot: wymiana się nie udała", "Secure Boot certificates: replacing them failed"),
+            Certs::Unknown => t("Certyfikaty Secure Boot: ?", "Secure Boot certificates: ?"),
+        });
+    }
     items.extend(miss.iter().cloned());
     let games: Vec<&str> = GAMES.iter().map(|g| g.1).collect();
     CheckResult {
@@ -120,6 +174,10 @@ pub fn build(s: State, installed: &[String], board: &str) -> CheckResult {
         found: match status {
             Status::Ok => t("Gotowe: Secure Boot i TPM 2.0 włączone", "Ready: Secure Boot and TPM 2.0 are on"),
             Status::Unknown => t("Nie udało się odczytać", "Could not read"),
+            _ if miss.is_empty() => t(
+                "Secure Boot i TPM 2.0 włączone, ale certyfikaty Secure Boot są do odświeżenia",
+                "Secure Boot and TPM 2.0 are on, but the Secure Boot certificates need refreshing",
+            ),
             _ if affected.is_empty() => t("Brakuje Secure Boot lub TPM 2.0", "Secure Boot or TPM 2.0 is missing"),
             _ => t(
                 format!("Nie uruchomisz: {}", affected.join(", ")),
@@ -127,7 +185,7 @@ pub fn build(s: State, installed: &[String], board: &str) -> CheckResult {
             ),
         },
         recommendation: if miss.is_empty() {
-            super::nothing_to_change()
+            certs_advice(&s).unwrap_or_else(super::nothing_to_change)
         } else {
             steps(board)
         },
@@ -173,6 +231,11 @@ pub fn read() -> State {
     )
     .map(|v| v != 0)
     .or(if s.uefi == Some(false) { Some(false) } else { None });
+    const SERVICING: &str = r"SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing";
+    s.certs = certs(
+        super::reg_string(HKEY_LOCAL_MACHINE, SERVICING, "UEFICA2023Status").as_deref(),
+        super::reg_dword(HKEY_LOCAL_MACHINE, SERVICING, "UEFICA2023Error"),
+    );
 
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "PascalCase")]
@@ -231,9 +294,9 @@ mod tests {
     #[test]
     fn readiness() {
         crate::i18n::set_language("en");
-        let good = State { uefi: Some(true), secure_boot: Some(true), tpm: Some(2), vbs: Some(false) };
+        let good = State { uefi: Some(true), secure_boot: Some(true), tpm: Some(2), vbs: Some(false), certs: Certs::Updated };
         assert_eq!(status(&good, true), Status::Ok);
-        let bad = State { uefi: Some(true), secure_boot: Some(false), tpm: Some(0), vbs: None };
+        let bad = State { uefi: Some(true), secure_boot: Some(false), tpm: Some(0), vbs: None, certs: Certs::Unknown };
         assert_eq!(missing(&bad).len(), 2);
         assert_eq!(status(&bad, false), Status::Info);
         let r = build(bad, &["Battlefield™ 6".into(), "Battlefield 6".into()], "ASUSTeK");
@@ -242,6 +305,23 @@ mod tests {
         assert!(r.recommendation.contains("Del"));
         assert_eq!(build(bad, &["Counter-Strike 2".into()], "").status, Status::Info);
         assert_eq!(status(&State::default(), true), Status::Unknown);
+    }
+
+    #[test]
+    fn secure_boot_certificates() {
+        crate::i18n::set_language("en");
+        assert_eq!(certs(Some("Updated"), Some(0)), Certs::Updated);
+        assert_eq!(certs(Some("NotStarted"), None), Certs::Old);
+        assert_eq!(certs(Some("InProgress"), Some(0)), Certs::InProgress);
+        assert_eq!(certs(Some("InProgress"), Some(5)), Certs::Failed);
+        assert_eq!(certs(None, None), Certs::Unknown);
+        let base = State { uefi: Some(true), secure_boot: Some(true), tpm: Some(2), ..Default::default() };
+        let old = build(State { certs: Certs::Old, ..base }, &["Battlefield 6".into()], "");
+        assert_eq!(old.status, Status::Info, "games still start, so never a warning");
+        assert!(old.found.contains("certificates") && old.recommendation.contains("Windows updates"));
+        assert_eq!(build(base, &[], "").status, Status::Ok, "unknown is not a problem");
+        let off = State { secure_boot: Some(false), certs: Certs::Old, ..base };
+        assert!(!build(off, &[], "").recommendation.contains("2011"));
     }
 
     #[test]

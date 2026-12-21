@@ -20,7 +20,7 @@ The app is available in English and Polish. It follows your Windows language, an
 
 ## Look
 
-A left menu with LEDs like on a motherboard (Check, Games, Cleanup, Startup, Programs, Disk, PC health, Change history). The first page is the classic Bolid screen: all checks with "Fix…" buttons, game optimization, connection test, widget and the list of changes. Every page fits the window; long lists scroll inside their own box. The dashboard shows the key numbers: how many things to fix, how much can be cleaned, how many programs start with Windows, free space, and live CPU/GPU/RAM usage.
+A left menu with LEDs like on a motherboard (Check, Games, Cleanup, Startup, Programs, Disk, PC health, Change history, Settings). The first page is the classic Bolid screen: all checks with "Fix…" buttons, game optimization, connection test, widget and the list of changes. Every page fits the window; long lists scroll inside their own box. The dashboard shows the key numbers: how many things to fix, how much can be cleaned, how many programs start with Windows, free space, and live CPU/GPU/RAM usage.
 
 ## Cleanup (CCleaner-style, since 0.4)
 
@@ -36,12 +36,15 @@ What Bolid deliberately doesn't do: "registry cleaning" (it doesn't speed anythi
 - **Games**: your Steam, Epic and GOG games with the drive they're on (games on an HDD are flagged). On PCs with two GPUs (e.g. laptops), "Strong GPU…" sets the high-performance GPU for a game, the same as Settings → System → Display → Graphics. It shows which .exe will change, saves the previous setting and can be undone.
 - **Game smoothness measurement**: 30 seconds of measuring the running game: average FPS, 1% low, longest frame and stutters (Intel PresentMon, open source, bundled with the installer; Windows asks for admin approval because only admins can read frame data). It also checks whether the CPU is throttling (Windows counter) and whether an NVIDIA card is slowing down from heat, and points at the likely cause of each hitch. Measure once without and once with Game optimization, and Bolid honestly shows the difference, including when there is none.
 - **Game server**: finds the server of the running game, traces the route and pings your router, your provider and the server for 60 seconds, so you can see where the lag comes from.
+- **What to upgrade** (since 1.0): after you measure three different games, Bolid says which part holds this PC back most often, cheapest things first (cooling, RAM, then graphics card or processor). Only your own measurements, no shop links, no promised FPS.
 - **PC health**: game crashes, blue screens, sudden shutdowns, GPU driver resets and hardware errors (WHEA) from the last 30 days, read from the Windows logs with a plain explanation of the most common cause. Read-only. Plus a cooling test that compares CPU performance under load with your first run.
 - **Load test** (next to the connection test): measures ping while your connection is busy downloading and uploading (bufferbloat, the "lag when someone is watching Netflix" problem) and gives an A+ to F grade with advice. Only when you click; it uses up to about 500 MB of data (speed.cloudflare.com) and says so before starting.
 - **Forum report**: a button on the first page puts your hardware and check results into text you can paste on a forum. No serial numbers or names; nothing is sent.
 
 ## Tools
 
+- **Automatic mode** (since 1.0, off by default): switches Game optimization on when a game starts and undoes it when the game closes. You approve the list of steps once, in Settings; nothing on it needs admin approval. While it is on, closing the window leaves Bolid as an icon by the clock (right-click → Quit). It can start with Windows, hidden. If the PC loses power mid-game, Bolid puts the settings back the next time it starts.
+- **Updates** (since 1.0): Settings → "Check now" asks GitHub for a newer version. The installer is started only after you click and only if its SHA-256 checksum matches the published one.
 - **Game optimization**: one switch that turns on everything that frees resources for the game (high-performance power plan, Game Mode, background recording off, optimizations for windowed games, higher game priority) and closes unneeded background apps (browsers, OneDrive, Spotify, etc.). Before turning it on you see the full list and can untick anything. Turning it off restores everything and relaunches the closed apps. Apps get a normal close request, so they will ask about unsaved files. Game launchers (Steam, Epic, EA, Ubisoft) and Discord are never closed.
 - **Connection test**: measures ping, ping spikes (jitter) and packet loss to your router and to large servers (Cloudflare, Google, Quad9), then tells you in plain words where the problem is: your Wi-Fi/home network or your internet provider.
 - **On-screen widget**: a small always-on-top window you can drag anywhere (it remembers its position). It shows CPU, GPU, RAM and video memory usage plus temperatures. NVIDIA GPU temperature works out of the box; Windows doesn't expose CPU and AMD/Intel GPU temperatures without an extra driver, so those show "—".
@@ -56,7 +59,9 @@ What Bolid deliberately doesn't do: "registry cleaning" (it doesn't speed anythi
 | Hardware GPU scheduling | Whether HAGS is on (needed e.g. for frame generation) |
 | Graphics card and display | Driver, and whether a 144 Hz monitor is running at 60 Hz |
 | Drives | Whether games are on an SSD and whether a drive is almost full |
-| Laptop power | Whether the laptop is gaming on battery |
+| Laptop power | Whether the laptop is gaming on battery, or the charger can't keep up under load |
+| Windows version | Whether your Windows still gets updates and new graphics drivers |
+| Resizable BAR | Whether a GeForce RTX 30 or newer has it switched on (where to look on AMD and Intel) |
 | Background recording | Whether Xbox Game Bar keeps recording in the background |
 | Optimizations for windowed games | Whether Windows lowers latency for borderless windowed games |
 | Mouse acceleration | Whether "Enhance pointer precision" is on |
@@ -69,7 +74,7 @@ What Bolid deliberately doesn't do: "registry cleaning" (it doesn't speed anythi
 | Drive health | Whether any drive reports a SMART warning |
 | Games on an SSD | Which games sit on a slow HDD |
 | Running game priority | Whether the game has normal priority; it can be raised to "High" |
-| Anti-cheat requirements | Secure Boot, TPM, UEFI and VBS status for games like Valorant, CoD or FACEIT (Bolid never touches the BIOS) |
+| Anti-cheat requirements | Secure Boot, TPM, UEFI and VBS status for games like Valorant, CoD or FACEIT, and the state of the new 2023 Secure Boot certificates (Bolid never touches the BIOS) |
 | CPU health | Known issues such as affected Intel 13th/14th gen CPUs or an outdated BIOS for your CPU |
 
 The full list of ideas, split into what works and what is a myth: [docs/FUNKCJE.md](docs/FUNKCJE.md) (in Polish).
@@ -78,7 +83,7 @@ The full list of ideas, split into what works and what is a myth: [docs/FUNKCJE.
 
 - **It shows first, then asks.** Every change is visible before it is applied.
 - **Everything can be undone.** Previous values are saved, and one button restores the state from before the changes.
-- **It sends no data.** No telemetry and no account. Network traffic happens only when you click a network test.
+- **It sends no data.** No telemetry and no account. Network traffic happens only when you click a network test or check for updates. The update check can also run each time Bolid starts, but only if you switch that on in Settings; it is a plain request to GitHub with no data about you or your PC.
 - **No kernel drivers and no BIOS tweaking.**
 - **No "+200 FPS" promises.** Every setting comes with an honest description of what it really gives.
 - **Open source.** Anyone can check what the app does.

@@ -174,10 +174,34 @@ pub fn on(ids: &[String]) -> Result<(), String> {
 
 /// Undo everything game optimization changed, newest first.
 pub fn off() -> Result<(), String> {
+    off_with(true)
+}
+
+/// Automatic mode's way of switching off. Nobody clicked, so a power plan the
+/// user picked in the meantime stays as it is.
+pub(crate) fn off_auto(relaunch: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use crate::checks::power_plan::{active_guid, HIGH};
+        let ours = |c: &Change| c.boost && c.check_id == "power_plan";
+        if store::load()?.iter().any(ours) && active_guid().is_ok_and(|g| g != HIGH) {
+            store::update(|changes| {
+                changes.retain(|c| !ours(c));
+                Ok(())
+            })?;
+            store::log("ENDED power_plan: the user picked another plan, left as it is");
+        }
+    }
+    off_with(relaunch)
+}
+
+fn off_with(relaunch: bool) -> Result<(), String> {
     let changes = store::load()?;
     let mut errors = vec![];
     for c in changes.iter().rev().filter(|c| c.boost) {
-        if let Err(e) = super::revert(&c.check_id) {
+        // A raised priority may drop off the list by itself when the game closes.
+        let undone = super::revert_with(&c.check_id, relaunch);
+        if let Some(e) = undone.err().filter(|_| super::is_applied(&c.check_id)) {
             errors.push(format!("{}: {e}", c.title));
         }
     }
@@ -186,6 +210,101 @@ pub fn off() -> Result<(), String> {
     } else {
         Err(errors.join("\n"))
     }
+}
+
+/// A step automatic mode can take, described before the user approves it.
+#[derive(Debug, Clone, Serialize)]
+pub struct AutoStep {
+    pub id: &'static str,
+    pub title: String,
+    pub detail: String,
+    pub default_on: bool,
+}
+
+/// Everything automatic mode may do when a game starts. None of it needs the
+/// admin prompt, which would pop up over the game. "Optimizations for windowed
+/// games" is missing on purpose: a game reads it when it starts, so switching it
+/// for a game that is already running does nothing.
+pub fn catalog() -> Vec<AutoStep> {
+    let step = |id, title, detail, default_on| AutoStep { id, title, detail, default_on };
+    vec![
+        step(
+            "power_plan",
+            t("Plan zasilania: Wysoka wydajność", "Power plan: High performance"),
+            t(
+                "Na czas gry. Pomijam go na baterii i na procesorach X3D, które potrzebują planu „Zrównoważony”.",
+                "While you play. Skipped on battery and on X3D processors that need the \"Balanced\" plan.",
+            ),
+            true,
+        ),
+        step(
+            "game_priority",
+            t("Priorytet gry: Wysoki", "Game priority: High"),
+            t("Pomaga, gdy coś w tle obciąża procesor.", "Helps when something in the background loads the processor."),
+            true,
+        ),
+        step("game_mode", t("Tryb gry Windows: włączony", "Windows Game Mode: on"), t("Jeśli jest wyłączony.", "If it is off."), true),
+        step(
+            "game_dvr",
+            t("Nagrywanie w tle: wyłączone", "Background recording: off"),
+            t("Ręczne nagrywanie (Win+Alt+R) nadal działa.", "Manual recording (Win+Alt+R) keeps working."),
+            true,
+        ),
+        step(
+            CLOSE_APPS,
+            t("Zamknij programy w tle", "Close background apps"),
+            t(
+                "OneDrive, Teams, Spotify, torrenty i podobne. Dostaną zwykłą prośbę o zamknięcie, a po grze Bolid uruchomi tylko te, które sam zamknął. Discorda, Steama i launcherów nie ruszam.",
+                "OneDrive, Teams, Spotify, torrents and the like. They get a normal close request, and after the game Bolid starts only the ones it closed. Discord, Steam and launchers are left alone.",
+            ),
+            true,
+        ),
+        step(
+            CLOSE_BROWSERS,
+            t("Zamknij przeglądarki", "Close web browsers"),
+            t(
+                "Przeglądarka nie pyta o otwarte karty, a niewysłane formularze przepadną.",
+                "The browser doesn't ask about open tabs, and unsent forms are lost.",
+            ),
+            false,
+        ),
+    ]
+}
+
+/// Which approved steps make sense right now.
+fn auto_ids<'a>(approved: &'a [String], changes: &[Change], on_battery: bool) -> Vec<&'a str> {
+    approved
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !changes.iter().any(|c| c.check_id == *id))
+        .filter(|id| !(on_battery && *id == "power_plan"))
+        .collect()
+}
+
+/// A game has started: take the steps the user approved for automatic mode.
+/// What is already set or doesn't apply is skipped. Returns the errors.
+pub(crate) fn on_auto(approved: &[String]) -> Vec<String> {
+    super::prune_finished();
+    let changes = match store::load() {
+        Ok(c) => c,
+        Err(e) => return vec![e],
+    };
+    let ids = auto_ids(approved, &changes, crate::battery::on_battery());
+    let mut errors = vec![];
+    if ids.iter().any(|id| BOOST_FIXES.contains(id)) {
+        for r in crate::checks::run_boost().iter().filter(|r| r.fix.is_some() && ids.contains(&r.id)) {
+            if let Err(e) = super::apply_result(r, true) {
+                errors.push(format!("{}: {e}", r.title));
+            }
+        }
+    }
+    let (apps, browsers) = closable();
+    for (id, found, is_browser) in [(CLOSE_APPS, apps, false), (CLOSE_BROWSERS, browsers, true)] {
+        if ids.contains(&id) && !found.is_empty() {
+            errors.extend(close_apps(is_browser).err());
+        }
+    }
+    errors
 }
 
 #[cfg(windows)]
@@ -237,4 +356,34 @@ fn close_apps(_browsers: bool) -> Result<(), String> {
         "Zamykanie programów działa tylko w Windows.",
         "Closing apps only works on Windows.",
     ))
+}
+
+#[cfg(test)]
+mod auto_tests {
+    use super::*;
+
+    #[test]
+    fn auto_skips_what_is_done_and_high_performance_on_battery() {
+        let approved: Vec<String> = ["power_plan", "game_mode", CLOSE_APPS].map(String::from).to_vec();
+        let done = Change {
+            check_id: "game_mode".into(),
+            title: String::new(),
+            before: String::new(),
+            after: String::new(),
+            applied_at: 0,
+            boost: false,
+            undo: vec![],
+        };
+        assert_eq!(auto_ids(&approved, &[], false), ["power_plan", "game_mode", CLOSE_APPS]);
+        assert_eq!(auto_ids(&approved, std::slice::from_ref(&done), true), [CLOSE_APPS]);
+    }
+
+    #[test]
+    fn catalog_covers_every_boost_step_and_browsers_are_opt_in() {
+        let c = catalog();
+        for id in BOOST_FIXES.iter().chain([&CLOSE_APPS, &CLOSE_BROWSERS]) {
+            assert_eq!(c.iter().any(|s| s.id == *id), *id != "windowed_games", "{id}");
+        }
+        assert!(c.iter().all(|s| s.default_on == (s.id != CLOSE_BROWSERS)));
+    }
 }

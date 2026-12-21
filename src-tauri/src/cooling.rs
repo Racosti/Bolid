@@ -25,6 +25,9 @@ pub struct CoolingRun {
     pub cpu_temp: Option<f64>,
     pub on_battery: bool,
     pub plan: String,
+    /// Laptop: plugged in, yet the battery drained under load. None = can't say.
+    #[serde(default)]
+    pub weak_charger: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -113,7 +116,11 @@ pub fn history() -> Vec<CoolingRun> {
 pub fn report() -> CoolingReport {
     let runs = history();
     let days_since = runs.last().map(|r| crate::fixes::now().saturating_sub(r.at) / 86_400);
-    CoolingReport { verdict: verdict(&runs), runs, days_since }
+    let mut verdict = verdict(&runs);
+    if runs.last().and_then(|r| r.weak_charger) == Some(true) {
+        verdict = format!("{verdict} {}", crate::gameperf::charger_note());
+    }
+    CoolingReport { verdict, runs, days_since }
 }
 
 fn save(r: &CoolingRun) {
@@ -156,7 +163,7 @@ pub fn run() -> Result<CoolingReport, String> {
     std::thread::sleep(half);
     let start_count = done.load(Ordering::Relaxed);
     let start = std::time::Instant::now();
-    let (mut perf, mut limit, mut temps) = (vec![], vec![], vec![]);
+    let (mut perf, mut limit, mut temps, mut power) = (vec![], vec![], vec![], vec![]);
     let mut comps = sysinfo::Components::new_with_refreshed_list().ok();
     if let Some(q) = &q {
         q.collect();
@@ -169,6 +176,7 @@ pub fn run() -> Result<CoolingReport, String> {
                 limit.extend(q.first(l));
             }
         }
+        power.extend(crate::battery::read());
         if let Some(c) = comps.as_mut() {
             c.refresh(false);
             temps.extend(c.iter().filter_map(|c| c.temperature()).filter(|t| *t > 0.0 && *t < 120.0).reduce(f32::max));
@@ -190,6 +198,7 @@ pub fn run() -> Result<CoolingReport, String> {
         cpu_temp: temps.iter().copied().reduce(f32::max).map(f64::from),
         on_battery,
         plan,
+        weak_charger: crate::battery::weak_charger(&power),
     };
     save(&run);
     Ok(report())
@@ -224,7 +233,7 @@ mod tests {
     use super::*;
 
     fn r(at: u64, score: f64) -> CoolingRun {
-        CoolingRun { at, score, perf_pct: None, min_limit: None, cpu_temp: None, on_battery: false, plan: "p".into() }
+        CoolingRun { at, score, perf_pct: None, min_limit: None, cpu_temp: None, on_battery: false, plan: "p".into(), weak_charger: None }
     }
 
     #[test]

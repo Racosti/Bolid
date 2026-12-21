@@ -302,13 +302,20 @@ pub(crate) fn record(change: Change) -> Result<(), String> {
 
 /// Undo one change.
 pub fn revert(check_id: &str) -> Result<(), String> {
+    revert_with(check_id, true)
+}
+
+/// Undo one change. Without `relaunch`, programs Bolid closed stay closed:
+/// after a restart of the PC nobody expects them to pop up.
+pub(crate) fn revert_with(check_id: &str, relaunch: bool) -> Result<(), String> {
     let changes = store::load()?;
     let Some(c) = changes.into_iter().find(|c| c.check_id == check_id) else {
         return Err(t("Nie ma takiej zmiany.", "No such change."));
     };
     // Undo can wait for an admin prompt, so the list is not locked meanwhile;
     // the entry is removed afterwards from the list as it is then.
-    revert_platform(&c.undo)?;
+    let steps: Vec<Undo> = c.undo.iter().filter(|u| relaunch || !matches!(u, Undo::Relaunch { .. })).cloned().collect();
+    revert_platform(&steps)?;
     store::update(|changes| {
         changes.retain(|x| x.check_id != check_id);
         Ok(())

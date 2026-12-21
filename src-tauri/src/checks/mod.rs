@@ -8,7 +8,7 @@ use serde::Serialize;
 
 pub(crate) use crate::i18n::t;
 
-mod anticheat;
+pub(crate) mod anticheat;
 pub(crate) mod background;
 mod cpu_health;
 pub(crate) mod cpu_scheduling;
@@ -27,9 +27,11 @@ pub(crate) mod network;
 pub(crate) mod power_plan;
 mod power_source;
 mod ram_usage;
+mod rebar;
 pub(crate) mod startup;
 mod storage;
 pub(crate) mod windowed_games;
+mod windows_version;
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -122,6 +124,7 @@ pub fn run_all() -> Vec<CheckResult> {
         disk_health::check(),
         games_drive::check(),
         power_source::check(),
+        windows_version::check(),
         power_plan::check(),
         game_mode::check(),
         game_dvr::check(),
@@ -129,6 +132,7 @@ pub fn run_all() -> Vec<CheckResult> {
         windowed_games::check(),
         display::check(),
         monitor_gpu::check(),
+        rebar::check(),
         network::check(),
         mouse::check(),
         memory_integrity::check(),
@@ -136,6 +140,21 @@ pub fn run_all() -> Vec<CheckResult> {
         background::check(),
         game_priority::check(),
         startup::check(),
+    ];
+    for r in &mut results {
+        r.fix = crate::fixes::preview(r);
+    }
+    results
+}
+
+/// Only the checks whose fixes belong to game optimization. Automatic mode uses
+/// this when a game starts, so the game doesn't compete with a full check.
+pub fn run_boost() -> Vec<CheckResult> {
+    let mut results = vec![
+        power_plan::check(),
+        game_mode::check(),
+        game_dvr::check(),
+        game_priority::check(),
     ];
     for r in &mut results {
         r.fix = crate::fixes::preview(r);

@@ -9,6 +9,7 @@ use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 const GAME_BAR: &str = r"Software\Microsoft\GameBar";
 const GAME_DVR: &str = r"Software\Microsoft\Windows\CurrentVersion\GameDVR";
 const DIRECTX: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
+const HAGS: (&str, &str) = (r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode");
 const DIRECTX_VALUE: &str = "DirectXUserGlobalSettings";
 
 pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
@@ -52,12 +53,11 @@ pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
             Ok(vec![Undo::Priority { pid, exe, previous }])
         }
         "gpu_scheduling" => {
-            const PATH: &str = r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
-            let previous = hklm_dword(PATH, "HwSchMode");
-            set_hklm_dword(PATH, "HwSchMode", Some(2), true)?;
+            let previous = hklm_dword(HAGS.0, HAGS.1);
+            set_hklm_dword(HAGS.0, HAGS.1, Some(2), true)?;
             Ok(vec![Undo::HklmDword {
-                path: PATH.into(),
-                name: "HwSchMode".into(),
+                path: HAGS.0.into(),
+                name: HAGS.1.into(),
                 previous,
             }])
         }
@@ -158,6 +158,11 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                 }
             }
             Undo::RegImport { file } => reg_import(file)?,
+            // changes.json can be edited by any program of this user, so only the
+            // value Bolid itself changes may reach the elevated command.
+            Undo::HklmDword { path, name, .. } if (path.as_str(), name.as_str()) != HAGS => {
+                return Err(t("Nieznany wpis w historii zmian.", "Unknown entry in the change history."));
+            }
             Undo::HklmDword { path, name, previous } => set_hklm_dword(path, name, *previous, false)?,
             Undo::Refresh { device, width, height, hz } => display::set_refresh(device, *width, *height, *hz)?,
             Undo::Relaunch { exe, args } => {

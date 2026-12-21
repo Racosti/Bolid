@@ -19,6 +19,11 @@ const state = {
   perf: [], // saved measurements, oldest first
   watch: null, // graphics driver / Windows build now vs. last measurement
   cooling: null, // cooling log
+  upgrade: null, // "what to upgrade" advice
+  settings: null, // { version, auto, autorun, check_updates }
+  update: null, // last answer about a newer version
+  installing: false, // an update is being downloaded
+  hidden: false, // started or sent to the tray
   net: null, // last connection test, for the forum report
   load: null, // last loaded (bufferbloat) test, for the forum report
 };
@@ -99,6 +104,7 @@ function applyStaticText() {
   for (const e of document.querySelectorAll("[data-i18n-html]")) e.innerHTML = S()[e.dataset.i18nHtml];
   for (const e of document.querySelectorAll("[data-i18n-title]")) e.title = S()[e.dataset.i18nTitle];
   for (const b of document.querySelectorAll(".lang-btn")) b.classList.toggle("active", b.dataset.lang === lang);
+  for (const e of document.querySelectorAll("[data-i18n-label]")) e.setAttribute("aria-label", S()[e.dataset.i18nLabel]);
   $("programs-search").placeholder = S().search;
   setHealthSub();
 }
@@ -113,6 +119,7 @@ function showPage(name) {
   if (name === "disk") loadDrives();
   if (name === "games" && state.games === null) loadGames();
   if (name === "crashes" && state.crashes === null) loadCrashes();
+  if (name === "settings") loadSettings();
   if (name === "home") pollLive();
 }
 
@@ -241,6 +248,7 @@ function fixAction(r) {
   const s = S();
   if (r.fix) return { label: r.fix.admin ? s.fixAdmin : s.fix, run: () => confirmFix(r) };
   if (r.id === "storage" && r.status === "warn") return { label: s.freeSpace, run: quickClean };
+  if (r.id === "windows_version" && r.status === "warn") return { label: s.openUpdate, run: () => invoke("open_windows", { page: "windows_update", lang }).catch(fail) };
   return null;
 }
 
@@ -411,7 +419,7 @@ async function refreshBoost() {
   const btn = $("boost-btn");
   $("boost-card").classList.toggle("on", b.active);
   $("boost-title").textContent = s.boostTitle;
-  $("boost-status").textContent = b.active ? s.boostOn : b.steps.length ? s.boostOff : s.boostNothing;
+  $("boost-status").textContent = b.active ? (state.settings?.auto.game ? s.autoPlaying(state.settings.auto.game) : s.boostOn) : b.steps.length ? s.boostOff : s.boostNothing;
   btn.textContent = b.active ? s.boostDisable : s.boostEnable;
   btn.classList.toggle("secondary", b.active);
   btn.disabled = !b.active && b.steps.length === 0;
@@ -427,18 +435,7 @@ async function boostClick() {
     } else {
       const ul = el("ul");
       for (const st of state.boost.steps) {
-        const label = el("label");
-        const box = el("input");
-        box.type = "checkbox";
-        box.checked = st.default_on;
-        box.value = st.id;
-        const text = el("span");
-        text.append(el("strong", null, st.title), el("span", "step-detail", `${st.before} → ${st.after}`));
-        if (st.note) text.append(el("span", "step-detail", st.note));
-        label.append(box, text);
-        const li = el("li");
-        li.append(label);
-        ul.append(li);
+        ul.append(stepRow(st.id, st.title, `${st.before} → ${st.after}`, st.note, st.default_on));
       }
       const body = el("div");
       body.append(el("p", "sub", s.boostIntro), ul);
@@ -451,6 +448,7 @@ async function boostClick() {
   } catch (e) {
     fail(e);
   }
+  await loadSettings();
   await Promise.all([refreshBoost(), loadChanges(), loadChecks()]);
 }
 
@@ -466,7 +464,7 @@ function setMeter(id, pct) {
 
 async function pollLive() {
   clearTimeout(liveTimer);
-  if (state.page !== "home" || document.hidden) return;
+  if (state.page !== "home" || document.hidden || state.hidden) return;
   try {
     const h = await invoke("hw_stats");
     setMeter("cpu", h.cpu_pct);
@@ -912,6 +910,7 @@ function showTab(group, tab) {
   for (const p of document.querySelectorAll(`[data-panel^="${group}:"]`)) p.hidden = p.dataset.panel !== `${group}:${tab}`;
   if (group === "games") $("games-scan").hidden = tab !== "library";
   if (group === "games" && tab === "perf") loadDriverWatch();
+  if (group === "games" && tab === "upgrade") loadUpgrade();
   if (group === "health") {
     $("crashes-scan").hidden = tab !== "crashes";
     setHealthSub();
@@ -1063,12 +1062,44 @@ function renderDriverWatch() {
   const parts = [];
   if (w.driver_changed) parts.push(s.watchDriver(w.last_driver, w.driver));
   if (w.os_changed) parts.push(s.watchOs(w.last_os, w.os_build));
-  bar.replaceChildren(el("span", null, `${parts.join(" ")} ${s.watchAsk(w.last_game)}`));
+  bar.replaceChildren(el("span", null, `${parts.join(" ")} ${s.watchAsk(w.last_game)}${w.tip ? ` ${w.tip}` : ""}`));
   if (w.vendor) {
     const b = el("button", "small secondary", s.watchArchive);
     b.addEventListener("click", () => invoke("open_windows", { page: `drivers_${w.vendor}`, lang }).catch(fail));
     bar.append(b);
   }
+}
+
+/* ---------- What to upgrade ---------- */
+
+async function loadUpgrade() {
+  try {
+    state.upgrade = await invoke("upgrade_advice", { lang });
+  } catch (e) {
+    return fail(e);
+  }
+  const s = S();
+  const a = state.upgrade;
+  const ready = a.games.length >= a.needed;
+  $("up-status").textContent = ready ? s.upReady(a.games.length) : s.upNeed(a.games.length, a.needed);
+  $("up-tips").replaceChildren(
+    ...a.tips.map((t) => {
+      const li = el("li");
+      li.append(el("strong", null, t.title), el("p", null, t.text));
+      return li;
+    }),
+  );
+  if (!a.tips.length) $("up-tips").append(el("li", "empty", s.upNoTips));
+  $("up-games").replaceChildren(
+    ...a.games.map((g) => {
+      const li = el("li");
+      const main = el("div", "main");
+      main.append(el("div", "title", g.game), el("div", "line", new Date(g.at * 1000).toLocaleDateString(lang)));
+      li.append(main, ...g.limits.map((l) => el("span", "tag warn", s.upLimit[l] || l)), el("span", "tag", `${s.perfBound}: ${s.bound[g.bound] || g.bound}`));
+      return li;
+    }),
+  );
+  if (!a.games.length) $("up-games").append(el("li", "empty", s.upNoGames));
 }
 
 /* ---------- Game server test ---------- */
@@ -1411,7 +1442,125 @@ async function undo(fn) {
   } catch (e) {
     fail(e);
   }
+  await loadSettings();
   await Promise.all([loadChanges(), loadChecks(), refreshBoost(), loadStartup(), state.games !== null ? loadGames() : null]);
+}
+
+/* ---------- Settings ---------- */
+
+async function loadSettings() {
+  try {
+    state.settings = await invoke("settings_state", { lang });
+  } catch (e) {
+    return fail(e);
+  }
+  renderSettings();
+}
+
+function renderSettings() {
+  if (!state.settings) return;
+  const s = S();
+  const { version, auto, autorun, check_updates } = state.settings;
+  $("ver").textContent = version;
+  $("auto-switch").checked = auto.on;
+  const status = !auto.on ? s.autoOff : auto.game ? s.autoPlaying(auto.game) : s.autoWaiting;
+  $("auto-status").textContent = auto.on && !autorun ? `${status} ${s.autoRunTip}` : status;
+  ledList("auto-errors", auto.errors.map((e) => ({ text: e, warn: true })));
+  $("auto-edit").hidden = !auto.on;
+  $("run-switch").checked = autorun;
+  $("upd-auto").checked = check_updates;
+  setDot("settings", state.update?.newer || auto.errors.length ? "warn" : auto.on ? "ok" : "");
+  renderUpdate();
+}
+
+function renderUpdate() {
+  const s = S();
+  const u = state.update;
+  const v = state.settings.version;
+  $("upd-status").textContent = !u ? s.updCurrent(v) : u.newer ? s.updNew(u.newer, v) : s.updLatest(v);
+  const go = $("upd-go");
+  go.hidden = !u?.newer;
+  if (state.installing) go.textContent = s.updLoading;
+  else if (u?.newer) go.textContent = u.can_install ? s.updGo(u.newer) : s.updPage;
+}
+
+// The one place the user approves what automatic mode may do.
+async function editAuto() {
+  const s = S();
+  const { auto } = state.settings;
+  const ul = el("ul");
+  for (const st of auto.steps) ul.append(stepRow(st.id, st.title, st.detail, "", st.picked));
+  const body = el("div");
+  body.append(el("p", "sub", s.autoAskIntro), ul);
+  if (!(await ask({ title: s.autoAskTitle, body, note: s.autoAskNote, ok: auto.on ? s.autoAskSave : s.autoAskOk }))) return;
+  const steps = [...ul.querySelectorAll("input:checked")].map((b) => b.value);
+  await saveSetting("auto_set", { on: true, steps }, s.autoDone);
+}
+
+async function saveSetting(cmd, args, msg) {
+  try {
+    await invoke(cmd, { ...args, lang });
+    if (msg) toast(msg);
+  } catch (e) {
+    fail(e);
+  }
+  await loadSettings(); // the main page's status line uses it
+  await Promise.all([loadChanges(), refreshBoost(), loadStartup()]);
+}
+
+async function toggleAuto() {
+  const { auto } = state.settings;
+  $("auto-switch").checked = auto.on; // nothing changes until the user confirms
+  if (!auto.on) return editAuto();
+  const steps = auto.steps.filter((x) => x.picked).map((x) => x.id);
+  await saveSetting("auto_set", { on: false, steps }, S().autoStopped);
+}
+
+async function toggleAutorun() {
+  const s = S();
+  const { autorun } = state.settings;
+  $("run-switch").checked = autorun;
+  const [now, after] = autorun ? [s.runAfter, s.runNow] : [s.runNow, s.runAfter];
+  if (!(await ask({ title: s.runTitle, body: beforeAfter(now, after), note: autorun ? "" : s.undoHint }))) return;
+  await saveSetting("autorun_set", { on: !autorun }, s.done);
+}
+
+// `retries`: at start there is often no network yet, so a quiet check tries again later.
+async function checkUpdate(quiet = false, retries = 3) {
+  const s = S();
+  const btn = $("upd-check");
+  btn.disabled = true;
+  btn.textContent = s.updChecking;
+  try {
+    state.update = await invoke("update_check", { lang });
+    if (quiet && state.update.newer) toast(s.updToast(state.update.newer));
+  } catch (e) {
+    if (!quiet) fail(e);
+    else if (retries > 0) setTimeout(() => state.settings?.check_updates && !state.update && checkUpdate(true, retries - 1), 10 * 60 * 1000);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = S().updCheck;
+  }
+  renderSettings();
+}
+
+async function installUpdate() {
+  const s = S();
+  const u = state.update;
+  if (!u.can_install) return invoke("open_windows", { page: "bolid_releases", lang }).catch(fail);
+  if (!(await ask({ title: s.updAskTitle(u.newer), body: el("p", null, s.updAskBody(fmtBytes(u.size))), note: s.updAskNote, ok: s.updAskOk }))) return;
+  const btn = $("upd-go");
+  btn.disabled = $("upd-check").disabled = true;
+  state.installing = true;
+  btn.textContent = s.updLoading;
+  try {
+    await invoke("update_install", { version: u.newer, lang }); // Bolid closes when this works
+  } catch (e) {
+    fail(e);
+    state.installing = false;
+    btn.disabled = $("upd-check").disabled = false;
+    renderUpdate();
+  }
 }
 
 /* ---------- Window (our own title bar) ---------- */
@@ -1445,23 +1594,27 @@ function loadAll() {
   if (state.crashes !== null) loadCrashes();
   if (state.cooling !== null) loadCooling();
   if (state.watch !== null) loadDriverWatch();
+  if (state.upgrade !== null) loadUpgrade();
 }
 
 async function setLang(newLang) {
   lang = newLang;
   localStorage.setItem("lang", lang);
+  await invoke("set_language", { lang }).catch(() => {});
   applyStaticText();
   // Connection results were written by the backend in the old language;
   // hide them rather than show a mix (run the test again for new ones).
   state.net = state.load = null;
   $("net-result").hidden = true;
   $("load-result").hidden = true;
+  loadSettings();
   loadAll(); // texts about this PC come from the backend in the chosen language
 }
 
 async function init() {
   // The user's own choice wins; otherwise follow the Windows language.
   lang = localStorage.getItem("lang") || (await invoke("system_language").catch(() => "en"));
+  await invoke("set_language", { lang }).catch(() => {});
   applyStaticText();
   setupWindow();
 
@@ -1513,8 +1666,49 @@ async function init() {
   window.__TAURI__.event.listen("widget-changed", (e) => refreshWidgetBtn(e.payload));
   window.addEventListener("focus", () => refreshWidgetBtn());
 
+  $("auto-switch").addEventListener("change", toggleAuto);
+  $("auto-edit").addEventListener("click", editAuto);
+  $("run-switch").addEventListener("change", toggleAutorun);
+  $("upd-check").addEventListener("click", () => checkUpdate());
+  $("upd-go").addEventListener("click", installUpdate);
+  $("upd-auto").addEventListener("change", (e) => saveSetting("check_updates_set", { on: e.target.checked }));
+
+  // Automatic mode switched something: show it, unless nobody is looking.
+  let scanned = false;
+  let stale = false;
+  const refreshAuto = async () => {
+    stale = false;
+    await loadSettings();
+    // A full check would compete with the game that has just started; it runs
+    // when the game closes.
+    const playing = !!state.settings?.auto.game;
+    await Promise.all([refreshBoost(), loadChanges(), playing ? null : loadChecks()]);
+  };
+  const { listen } = window.__TAURI__.event;
+  await listen("auto-changed", () => (state.hidden ? (stale = true) : refreshAuto()));
+  await listen("window-hidden", () => {
+    state.hidden = true;
+    clearTimeout(liveTimer);
+  });
+  // Started hidden with Windows: the full check waits until the window opens.
+  const shown = async () => {
+    state.hidden = false;
+    if (!scanned) {
+      scanned = true;
+      stale = false;
+      pollLive();
+      await loadSettings();
+      loadAll();
+    } else if (stale) refreshAuto();
+    pollLive();
+  };
+  await listen("window-shown", shown);
+
+  state.hidden = !(await invoke("window_visible").catch(() => true));
   showPage("home");
-  loadAll();
+  if (!state.hidden && !scanned) await shown();
+  else await loadSettings();
+  if (state.settings?.check_updates) checkUpdate(true);
 }
 
 init();
