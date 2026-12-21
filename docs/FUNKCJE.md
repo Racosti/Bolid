@@ -67,8 +67,7 @@ Czego z CCleanera Bolid nie robi: **czyszczenia rejestru** (Microsoft go nie wsp
 
 Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Central i Microsoft):
 
-- **Automatyczne wyłączenie optymalizacji po zamknięciu gry** (teraz wyłącza się ją ręcznie).
-- **Wykrywanie uruchomionej gry** (Steam, Epic, GOG) i automatyczne włączanie trybu gry.
+- ✅ **Tryb automatyczny**: optymalizacja włącza się z grą i wyłącza po jej zamknięciu (1.0).
 - **Porównanie sterownika GPU z najnowszym** od NVIDIA/AMD/Intel.
 - **Temperatury i throttling** w trakcie gry (wymaga zewnętrznej biblioteki, bez sterownika jądra).
 - **Czy gra używa właściwej karty** na laptopach z dwiema kartami.
