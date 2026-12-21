@@ -177,7 +177,25 @@ pub fn off() -> Result<(), String> {
     off_with(true)
 }
 
-pub(crate) fn off_with(relaunch: bool) -> Result<(), String> {
+/// Automatic mode's way of switching off. Nobody clicked, so a power plan the
+/// user picked in the meantime stays as it is.
+pub(crate) fn off_auto(relaunch: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use crate::checks::power_plan::{active_guid, HIGH};
+        let ours = |c: &Change| c.boost && c.check_id == "power_plan";
+        if store::load()?.iter().any(ours) && active_guid().is_ok_and(|g| g != HIGH) {
+            store::update(|changes| {
+                changes.retain(|c| !ours(c));
+                Ok(())
+            })?;
+            store::log("ENDED power_plan: the user picked another plan, left as it is");
+        }
+    }
+    off_with(relaunch)
+}
+
+fn off_with(relaunch: bool) -> Result<(), String> {
     let changes = store::load()?;
     let mut errors = vec![];
     for c in changes.iter().rev().filter(|c| c.boost) {
@@ -202,7 +220,9 @@ pub struct AutoStep {
 }
 
 /// Everything automatic mode may do when a game starts. None of it needs the
-/// admin prompt, which would pop up over the game.
+/// admin prompt, which would pop up over the game. "Optimizations for windowed
+/// games" is missing on purpose: a game reads it when it starts, so switching it
+/// for a game that is already running does nothing.
 pub fn catalog() -> Vec<AutoStep> {
     let step = |id, title, detail, default_on| AutoStep { id, title, detail, default_on };
     vec![
@@ -226,12 +246,6 @@ pub fn catalog() -> Vec<AutoStep> {
             "game_dvr",
             t("Nagrywanie w tle: wyłączone", "Background recording: off"),
             t("Ręczne nagrywanie (Win+Alt+R) nadal działa.", "Manual recording (Win+Alt+R) keeps working."),
-            true,
-        ),
-        step(
-            "windowed_games",
-            t("Optymalizacje gier w oknie: włączone", "Optimizations for windowed games: on"),
-            t("Działa od następnego uruchomienia gry.", "Takes effect the next time the game starts."),
             true,
         ),
         step(
@@ -366,7 +380,7 @@ mod auto_tests {
     fn catalog_covers_every_boost_step_and_browsers_are_opt_in() {
         let c = catalog();
         for id in BOOST_FIXES.iter().chain([&CLOSE_APPS, &CLOSE_BROWSERS]) {
-            assert!(c.iter().any(|s| s.id == *id), "{id}");
+            assert_eq!(c.iter().any(|s| s.id == *id), *id != "windowed_games", "{id}");
         }
         assert!(c.iter().all(|s| s.default_on == (s.id != CLOSE_BROWSERS)));
     }

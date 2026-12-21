@@ -18,7 +18,7 @@ const WIN11_END: &[(&str, u32)] = &[
     ("23H2", 20251111),
     ("24H2", 20261013),
     ("25H2", 20271012),
-    ("26H1", 20290313),
+    ("26H1", 20280314),
     ("26H2", 20281010),
 ];
 /// Paid/enrolled updates for Windows 10 at home (consumer ESU) end here.

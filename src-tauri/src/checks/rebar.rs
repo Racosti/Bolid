@@ -30,7 +30,7 @@ pub fn parse_bar1(out: &str) -> Option<u64> {
 /// GeForce RTX 30 series and newer support it.
 pub fn nvidia_supports(name: &str) -> bool {
     let n = name.to_ascii_uppercase();
-    n.split_once("RTX ").is_some_and(|(_, rest)| {
+    n.split_once("GEFORCE RTX ").is_some_and(|(_, rest)| {
         let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
         digits.len() == 4 && digits.parse::<u32>().is_ok_and(|m| m >= 3000)
     })
@@ -128,6 +128,7 @@ mod tests {
         assert!(nvidia_supports("NVIDIA GeForce RTX 5070"));
         assert!(!nvidia_supports("NVIDIA GeForce RTX 2070 SUPER"));
         assert!(!nvidia_supports("NVIDIA GeForce GTX 1660"));
+        assert!(!nvidia_supports("Quadro RTX 5000"));
         let s = |g: Option<&str>, b| build(g, b).status;
         assert_eq!(s(Some("NVIDIA GeForce RTX 4070"), Some(256)), Status::Info);
         assert_eq!(s(Some("NVIDIA GeForce RTX 4070"), Some(16384)), Status::Ok);

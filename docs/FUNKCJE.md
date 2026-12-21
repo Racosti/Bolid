@@ -97,16 +97,16 @@ Wybrane z researchu (Razer Cortex, Hone, Process Lasso, poradniki Windows Centra
 
 1. ✅ Przed każdą zmianą: okno „Co się zmieni” z dokładną wartością przed i po.
 2. ✅ Zapis poprzednich wartości w pliku na dysku użytkownika (czytelny JSON).
-3. 🔜 Punkt przywracania systemu przed zmianami wymagającymi administratora (np. HAGS).
+3. ✅ Punkt przywracania systemu przed zmianami wymagającymi administratora (np. HAGS).
 4. ✅ Lista zmian i przycisk „Cofnij wszystko” na głównym ekranie.
 5. ✅ Dziennik zmian z datą i godziną.
-6. 🔜 Tryb „tylko na czas gry”: zmiany wracają same po zamknięciu gry.
+6. ✅ Tryb automatyczny (1.0): zmiany włączają się z grą i wracają same po jej zamknięciu.
 
 ## Jak zdobyć zaufanie
 
 - Otwarty kod i publiczne wydania budowane przez GitHub Actions (każdy widzi, z czego powstał instalator).
 - Podpisany instalator (certyfikat code signing, np. przez SignPath dla projektów open source), żeby Windows SmartScreen nie straszył.
-- Brak telemetrii i dostępu do internetu.
+- Brak telemetrii. Internet tylko po kliknięciu: test połączenia i sprawdzenie aktualizacji (przy starcie tylko, jeśli ktoś to włączy).
 - Uczciwe opisy: ile daje zmiana i jaki jest koszt.
 - Strona z odpowiedzią na pytanie „czy to bezpieczne z anti-cheatem?”.
 

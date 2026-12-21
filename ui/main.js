@@ -22,6 +22,7 @@ const state = {
   upgrade: null, // "what to upgrade" advice
   settings: null, // { version, auto, autorun, check_updates }
   update: null, // last answer about a newer version
+  installing: false, // an update is being downloaded
   hidden: false, // started or sent to the tray
   net: null, // last connection test, for the forum report
   load: null, // last loaded (bufferbloat) test, for the forum report
@@ -418,7 +419,7 @@ async function refreshBoost() {
   const btn = $("boost-btn");
   $("boost-card").classList.toggle("on", b.active);
   $("boost-title").textContent = s.boostTitle;
-  $("boost-status").textContent = b.active ? s.boostOn : b.steps.length ? s.boostOff : s.boostNothing;
+  $("boost-status").textContent = b.active ? (state.settings?.auto.game ? s.autoPlaying(state.settings.auto.game) : s.boostOn) : b.steps.length ? s.boostOff : s.boostNothing;
   btn.textContent = b.active ? s.boostDisable : s.boostEnable;
   btn.classList.toggle("secondary", b.active);
   btn.disabled = !b.active && b.steps.length === 0;
@@ -1455,6 +1456,7 @@ async function loadSettings() {
 }
 
 function renderSettings() {
+  if (!state.settings) return;
   const s = S();
   const { version, auto, autorun, check_updates } = state.settings;
   $("ver").textContent = version;
@@ -1476,7 +1478,8 @@ function renderUpdate() {
   $("upd-status").textContent = !u ? s.updCurrent(v) : u.newer ? s.updNew(u.newer, v) : s.updLatest(v);
   const go = $("upd-go");
   go.hidden = !u?.newer;
-  if (u?.newer) go.textContent = u.can_install ? s.updGo(u.newer) : s.updPage;
+  if (state.installing) go.textContent = s.updLoading;
+  else if (u?.newer) go.textContent = u.can_install ? s.updGo(u.newer) : s.updPage;
 }
 
 // The one place the user approves what automatic mode may do.
@@ -1499,7 +1502,8 @@ async function saveSetting(cmd, args, msg) {
   } catch (e) {
     fail(e);
   }
-  await Promise.all([loadSettings(), loadChanges(), refreshBoost(), loadStartup()]);
+  await loadSettings(); // the main page's status line uses it
+  await Promise.all([loadChanges(), refreshBoost(), loadStartup()]);
 }
 
 async function toggleAuto() {
@@ -1519,7 +1523,8 @@ async function toggleAutorun() {
   await saveSetting("autorun_set", { on: !autorun }, s.done);
 }
 
-async function checkUpdate(quiet = false) {
+// `retries`: at start there is often no network yet, so a quiet check tries again later.
+async function checkUpdate(quiet = false, retries = 3) {
   const s = S();
   const btn = $("upd-check");
   btn.disabled = true;
@@ -1528,7 +1533,8 @@ async function checkUpdate(quiet = false) {
     state.update = await invoke("update_check", { lang });
     if (quiet && state.update.newer) toast(s.updToast(state.update.newer));
   } catch (e) {
-    if (!quiet) fail(e); // at start: no internet is not worth an error message
+    if (!quiet) fail(e);
+    else if (retries > 0) setTimeout(() => checkUpdate(true, retries - 1), 10 * 60 * 1000);
   } finally {
     btn.disabled = false;
     btn.textContent = S().updCheck;
@@ -1543,11 +1549,13 @@ async function installUpdate() {
   if (!(await ask({ title: s.updAskTitle(u.newer), body: el("p", null, s.updAskBody(fmtBytes(u.size))), note: s.updAskNote, ok: s.updAskOk }))) return;
   const btn = $("upd-go");
   btn.disabled = $("upd-check").disabled = true;
+  state.installing = true;
   btn.textContent = s.updLoading;
   try {
     await invoke("update_install", { version: u.newer, lang }); // Bolid closes when this works
   } catch (e) {
     fail(e);
+    state.installing = false;
     btn.disabled = $("upd-check").disabled = false;
     renderUpdate();
   }
@@ -1666,9 +1674,13 @@ async function init() {
   // Automatic mode switched something: show it, unless nobody is looking.
   let scanned = false;
   let stale = false;
-  const refreshAuto = () => {
+  const refreshAuto = async () => {
     stale = false;
-    return Promise.all([loadSettings(), refreshBoost(), loadChanges(), loadChecks()]);
+    await loadSettings();
+    // A full check would compete with the game that has just started; it runs
+    // when the game closes.
+    const playing = !!state.settings?.auto.game;
+    await Promise.all([refreshBoost(), loadChanges(), playing ? null : loadChecks()]);
   };
   const { listen } = window.__TAURI__.event;
   await listen("auto-changed", () => (state.hidden ? (stale = true) : refreshAuto()));

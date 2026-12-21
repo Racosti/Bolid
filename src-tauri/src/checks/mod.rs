@@ -154,7 +154,6 @@ pub fn run_boost() -> Vec<CheckResult> {
         power_plan::check(),
         game_mode::check(),
         game_dvr::check(),
-        windowed_games::check(),
         game_priority::check(),
     ];
     for r in &mut results {

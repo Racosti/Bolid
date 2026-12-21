@@ -33,6 +33,9 @@ const NOT_GAMES: &[&str] = &[
     "riotclientservices.exe",
     "riotclientux.exe",
     "riotclientuxrender.exe",
+    "leagueclient.exe",
+    "leagueclientux.exe",
+    "leagueclientuxrender.exe",
     "battle.net.exe",
     "agent.exe",
     "eadesktop.exe",
@@ -45,9 +48,11 @@ const NOT_GAMES: &[&str] = &[
     "beservice.exe",
 ];
 
-/// Programs sold on Steam that are not games. Some run all day (Wallpaper
-/// Engine), so they must never count as a running game.
+/// Launchers with their own folder, and programs sold on Steam that are not
+/// games. Some run all day (Wallpaper Engine, Riot Client in the tray), so they
+/// must never count as a running game.
 const NOT_GAME_FOLDERS: &[&str] = &[
+    r"\riot games\riot client\",
     r"\common\wallpaper_engine\",
     r"\common\steamvr\",
     r"\common\steamworks shared\",
@@ -241,6 +246,9 @@ mod tests {
         assert!(!is_game_path(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
         assert!(!is_game_path(r"C:\Program Files (x86)\Steam\steam.exe"));
         assert!(!is_game_path(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe"));
+        assert!(!is_game_path(r"C:\Riot Games\Riot Client\RiotClientElectron\Riot Client.exe"));
+        assert!(!is_game_path(r"C:\Riot Games\League of Legends\LeagueClientUx.exe"));
+        assert!(is_game_path(r"C:\Riot Games\League of Legends\Game\League of Legends.exe"));
         assert!(!is_game_path(r"C:\Windows\explorer.exe"));
     }
 }

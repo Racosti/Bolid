@@ -117,7 +117,7 @@ pub fn advise(history: &[Measurement]) -> Advice {
                 t("Procesor", "Processor"),
                 t(
                     format!("Karta czekała na procesor: {}. Nowa karta graficzna niewiele tu zmieni. Przed zakupem sprawdź, czy RAM działa z pełną prędkością (XMP/EXPO, strona Sprawdzenie), bo to bywa przyczyną.", of(cpu)),
-                    format!("The graphics card was waiting for the processor: {}. A new graphics card would change little here. Before buying, check that the RAM runs at full speed (XMP/EXPO, Check page), as that can be the cause.", of(cpu)),
+                    format!("The graphics card was waiting for the processor: {}. A new graphics card would change little here. Before buying, check that the RAM runs at full speed (XMP/EXPO, Checkup page), as that can be the cause.", of(cpu)),
                 ),
             );
         } else if most(cap) {

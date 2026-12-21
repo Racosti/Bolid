@@ -10,6 +10,7 @@
 use crate::fixes::{self, boost};
 use crate::i18n::t;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 const POLL: std::time::Duration = std::time::Duration::from_secs(5);
@@ -25,6 +26,8 @@ const GONE: u32 = 3;
 pub enum Event {
     None,
     Started(String),
+    /// Another game took over (a launcher started the real game): same session.
+    Switched(String),
     Stopped,
 }
 
@@ -33,6 +36,7 @@ pub struct Tracker {
     active: Option<String>,
     candidate: Option<String>,
     count: u32,
+    missing: u32,
 }
 
 impl Tracker {
@@ -41,41 +45,46 @@ impl Tracker {
     /// Steam folder in the background don't.
     pub fn step(&mut self, games: &[(u32, String)], foreground: Option<u32>) -> Event {
         let front = foreground.and_then(|pid| games.iter().find(|g| g.0 == pid)).map(|g| g.1.clone());
-        if let Some(active) = &self.active {
-            if games.iter().any(|g| g.1 == *active) {
-                self.count = 0;
-                return Event::None;
-            }
-            // A launcher stub handed over to the real game: same session goes on.
-            if let Some(next) = front {
-                self.active = Some(next.clone());
-                self.count = 0;
-                return Event::Started(next);
-            }
-            self.count += 1;
-            if self.count >= GONE {
-                *self = Tracker::default();
-                return Event::Stopped;
-            }
-            return Event::None;
-        }
+        // How long the same game has been in front.
         if front.is_none() || front != self.candidate {
             self.count = 0;
         }
         self.candidate = front;
-        if let Some(game) = &self.candidate {
+        if self.candidate.is_some() {
             self.count += 1;
-            if self.count >= SEEN {
-                let game = game.clone();
-                *self = Tracker { active: Some(game.clone()), ..Default::default() };
-                return Event::Started(game);
+        }
+
+        let Some(active) = &self.active else {
+            return match &self.candidate {
+                Some(game) if self.count >= SEEN => {
+                    self.active = Some(game.clone());
+                    self.missing = 0;
+                    Event::Started(game.clone())
+                }
+                _ => Event::None,
+            };
+        };
+        let running = games.iter().any(|g| g.1 == *active);
+        match &self.candidate {
+            // The launcher may be gone already, or stay open behind the game.
+            Some(next) if next != active && (!running || self.count >= SEEN) => {
+                self.active = Some(next.clone());
+                self.missing = 0;
+                Event::Switched(next.clone())
+            }
+            _ if running => {
+                self.missing = 0;
+                Event::None
+            }
+            _ => {
+                self.missing += 1;
+                if self.missing < GONE {
+                    return Event::None;
+                }
+                *self = Tracker::default();
+                Event::Stopped
             }
         }
-        Event::None
-    }
-
-    pub fn is_active(&self) -> bool {
-        self.active.is_some()
     }
 
     fn resume(&mut self, game: String) {
@@ -95,6 +104,10 @@ pub struct Session {
 /// so the two never run at the same time.
 static SWITCH: Mutex<()> = Mutex::new(());
 
+/// Automatic mode was switched off, so the watcher forgets the current game and
+/// notices it again if the mode comes back on.
+static FORGET: AtomicBool = AtomicBool::new(false);
+
 /// What went wrong in the last session, shown on the Settings page.
 static LAST_ERRORS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
@@ -109,7 +122,14 @@ pub fn session() -> Option<Session> {
 fn mark(s: &Session) -> Result<(), String> {
     std::fs::create_dir_all(fixes::data_dir()).map_err(|e| e.to_string())?;
     let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
-    std::fs::write(file(), text).map_err(|e| e.to_string())
+    // Temp file, then rename: half a marker after a crash would be no marker.
+    let tmp = file().with_extension("json.tmp");
+    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, file()).map_err(|e| e.to_string())
+}
+
+fn unmark() {
+    let _ = std::fs::remove_file(file());
 }
 
 fn set_errors(e: Vec<String>) {
@@ -123,7 +143,7 @@ fn boost_active() -> bool {
     fixes::list().is_ok_and(|c| c.iter().any(|c| c.boost))
 }
 
-fn start(game: &str) {
+fn start(game: &str, switched: bool) {
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     // Read under the lock: the user may have switched automatic mode off
     // while this waited.
@@ -131,17 +151,28 @@ fn start(game: &str) {
     if !settings.auto_on {
         return;
     }
-    // Switched on by hand: the user also switches it off.
-    if session().is_none() && boost_active() {
-        return;
+    let current = session();
+    match &current {
+        // Switched on by hand: the user also switches it off.
+        None if boost_active() => return,
+        // The session was ended by hand: another process of the same game
+        // is no reason to start it again.
+        None if switched => return,
+        _ => {}
     }
     // Written first, so a crash half-way still gets cleaned up.
-    let s = session().unwrap_or(Session { game: game.to_string(), since: fixes::now() });
-    if let Err(e) = mark(&Session { game: game.to_string(), ..s }) {
+    let since = current.map_or_else(fixes::now, |s| s.since);
+    if let Err(e) = mark(&Session { game: game.to_string(), since }) {
         return set_errors(vec![e]);
     }
     fixes::log(&format!("AUTO on: {game}"));
-    set_errors(boost::on_auto(&settings.auto_steps));
+    let mut errors = vec![];
+    // The launcher may have got the priority meant for the game.
+    if switched && fixes::list().is_ok_and(|c| c.iter().any(|c| c.boost && c.check_id == "game_priority")) {
+        errors.extend(fixes::revert("game_priority").err());
+    }
+    errors.extend(boost::on_auto(&settings.auto_steps));
+    set_errors(errors);
 }
 
 /// End the session: undo what it changed. Does nothing without one.
@@ -150,9 +181,10 @@ fn stop(relaunch: bool) {
     if session().is_none() {
         return;
     }
-    match boost::off_with(relaunch) {
+    match boost::off_auto(relaunch) {
         Ok(()) => {
-            let _ = std::fs::remove_file(file());
+            unmark();
+            set_errors(vec![]);
             fixes::log("AUTO off: everything put back");
         }
         // The marker stays, so the next start of Bolid tries again.
@@ -160,21 +192,28 @@ fn stop(relaunch: bool) {
     }
 }
 
-/// Bolid is closing: don't leave the game settings behind.
+/// Bolid is closing: don't leave the game settings behind. While Windows is
+/// shutting down no program is started again.
 pub fn finish() {
-    stop(true);
+    stop(!shutting_down());
 }
 
 /// The switch on the main page.
 pub fn manual_on(ids: &[String]) -> Result<(), String> {
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    // Everything the session did was undone by hand, so it is over; what is
+    // switched on now is the user's own choice and stays after the game.
+    if !boost_active() {
+        unmark();
+    }
     boost::on(ids)
 }
 
 pub fn manual_off() -> Result<(), String> {
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     boost::off()?;
-    let _ = std::fs::remove_file(file());
+    unmark();
+    set_errors(vec![]);
     Ok(())
 }
 
@@ -190,7 +229,9 @@ pub fn configure(on: bool, steps: Vec<String>) -> Result<(), String> {
         s.auto_steps = steps;
     })?;
     if !on {
+        set_errors(vec![]);
         stop(true);
+        FORGET.store(true, Ordering::Relaxed);
     }
     Ok(())
 }
@@ -222,7 +263,8 @@ pub fn state() -> State {
                 step,
             })
             .collect(),
-        game: session().map(|s| s.game),
+        // Everything undone by hand, or nothing needed: not "on".
+        game: session().filter(|_| boost_active()).map(|s| s.game),
         errors: LAST_ERRORS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
     }
 }
@@ -248,14 +290,15 @@ pub fn watch(changed: impl Fn()) {
     }
     loop {
         std::thread::sleep(POLL);
+        if FORGET.swap(false, Ordering::Relaxed) {
+            tracker = Tracker::default();
+        }
         if !crate::settings::get().auto_on {
-            if tracker.is_active() {
-                tracker = Tracker::default();
-            }
             continue;
         }
         match tracker.step(&running_games(&mut sys), foreground_pid()) {
-            Event::Started(game) => start(&game),
+            Event::Started(game) => start(&game, false),
+            Event::Switched(game) => start(&game, true),
             Event::Stopped => stop(true),
             Event::None => continue,
         }
@@ -277,6 +320,18 @@ fn signed_in_at() -> u64 {
         .map(|p| p.start_time())
         .min()
         .unwrap_or(u64::MAX)
+}
+
+#[cfg(windows)]
+fn shutting_down() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    // SAFETY: plain query.
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+#[cfg(not(windows))]
+fn shutting_down() -> bool {
+    false
 }
 
 #[cfg(windows)]
@@ -339,7 +394,22 @@ mod tests {
         let stub = g(&[(1, "start.exe")]);
         t.step(&stub, Some(1));
         assert_eq!(t.step(&stub, Some(1)), Event::Started("start.exe".into()));
-        assert_eq!(t.step(&g(&[(2, "game.exe")]), Some(2)), Event::Started("game.exe".into()));
+        assert_eq!(t.step(&g(&[(2, "game.exe")]), Some(2)), Event::Switched("game.exe".into()));
         assert_eq!(t.step(&g(&[(2, "game.exe")]), Some(9)), Event::None);
+    }
+
+    #[test]
+    fn launcher_left_open_does_not_keep_the_session() {
+        let mut t = Tracker::default();
+        let both = g(&[(1, "lobby.exe"), (2, "game.exe")]);
+        t.step(&both, Some(1));
+        assert_eq!(t.step(&both, Some(1)), Event::Started("lobby.exe".into()));
+        assert_eq!(t.step(&both, Some(2)), Event::None);
+        assert_eq!(t.step(&both, Some(2)), Event::Switched("game.exe".into()));
+        let lobby = g(&[(1, "lobby.exe")]);
+        // In the background it doesn't count.
+        assert_eq!(t.step(&lobby, None), Event::None);
+        assert_eq!(t.step(&lobby, None), Event::None);
+        assert_eq!(t.step(&lobby, None), Event::Stopped);
     }
 }
