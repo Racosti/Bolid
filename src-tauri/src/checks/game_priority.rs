@@ -45,12 +45,30 @@ const NOT_GAMES: &[&str] = &[
     "beservice.exe",
 ];
 
+/// Programs sold on Steam that are not games. Some run all day (Wallpaper
+/// Engine), so they must never count as a running game.
+const NOT_GAME_FOLDERS: &[&str] = &[
+    r"\common\wallpaper_engine\",
+    r"\common\steamvr\",
+    r"\common\steamworks shared\",
+    r"\common\lossless scaling\",
+    r"\common\soundpad\",
+    r"\common\obs studio\",
+    r"\common\blender\",
+    r"\common\aseprite\",
+    r"\common\krita\",
+    r"\common\displayfusion\",
+    r"\common\vtube studio\",
+    r"\common\borderless gaming\",
+];
+
 /// Is this executable path a game (and not a launcher or helper)?
 pub fn is_game_path(path: &str) -> bool {
     let p = path.to_lowercase().replace('/', "\\");
     let name = p.rsplit('\\').next().unwrap_or("");
     p.ends_with(".exe")
         && GAME_FOLDERS.iter().any(|f| p.contains(f))
+        && !NOT_GAME_FOLDERS.iter().any(|f| p.contains(f))
         && !NOT_GAMES.contains(&name)
         && !name.contains("launcher")
         && !name.contains("crash")
@@ -79,6 +97,22 @@ pub fn running_game() -> Option<(u32, String, String)> {
         })
         .max_by_key(|g| g.0)
         .map(|(_, pid, name, path)| (pid, name, path))
+}
+
+/// Every running game process: (pid, exe name in lower case). `sys` is kept by
+/// the caller, so asking again every few seconds stays cheap.
+pub fn running_games(sys: &mut sysinfo::System) -> Vec<(u32, String)> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, UpdateKind};
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
+    );
+    sys.processes()
+        .values()
+        .filter(|p| p.exe().is_some_and(|e| is_game_path(&e.to_string_lossy())))
+        .map(|p| (p.pid().as_u32(), p.name().to_string_lossy().to_lowercase()))
+        .collect()
 }
 
 #[cfg(windows)]
@@ -206,6 +240,7 @@ mod tests {
         assert!(is_game_path(r"C:\Program Files\Epic Games\Fortnite\FortniteGame\Binaries\Win64\FortniteClient-Win64-Shipping.exe"));
         assert!(!is_game_path(r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe"));
         assert!(!is_game_path(r"C:\Program Files (x86)\Steam\steam.exe"));
+        assert!(!is_game_path(r"C:\Program Files (x86)\Steam\steamapps\common\wallpaper_engine\wallpaper64.exe"));
         assert!(!is_game_path(r"C:\Windows\explorer.exe"));
     }
 }

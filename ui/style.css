@@ -436,3 +436,14 @@ dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur
 .bar > span { background: var(--green); }
 .switch span { background: oklch(0.36 0.012 260); }
 .switch input:checked + span { background: oklch(0.5 0.1 175); box-shadow: 0 0 10px var(--glow-ok); }
+
+/* Settings and "what to upgrade" */
+#page-settings .card-title { align-items: flex-start; gap: 24px; }
+#page-settings .card-title .sub { max-width: 74ch; text-wrap: pretty; }
+#page-settings .btn-row:not(:has(button:not([hidden]))) { display: none; }
+.opt { display: flex; gap: 10px; align-items: center; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+.switch:focus-within span { outline: 2px solid var(--copper); outline-offset: 2px; }
+.tips { margin: 0; padding: 0 0 0 20px; overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 14px; user-select: text; }
+.tips li::marker { color: var(--amber); font-weight: 600; }
+.tips p { margin: 2px 0 0; color: var(--muted); font-size: 13.5px; text-wrap: pretty; }
+.tips .empty { list-style: none; margin-left: -20px; color: var(--faint); }

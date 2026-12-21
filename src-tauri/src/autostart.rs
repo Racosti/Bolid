@@ -261,6 +261,74 @@ mod win {
     }
 }
 
+/// Bolid's own startup entry: starts hidden in the tray, for automatic mode.
+/// The installer's uninstaller removes a value with exactly this name.
+#[cfg(windows)]
+mod own {
+    use super::*;
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_SET_VALUE};
+    use winreg::RegKey;
+
+    const NAME: &str = "Bolid";
+    const CHANGE: &str = "bolid_autorun";
+
+    fn command() -> Result<String, String> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        Ok(format!("\"{}\" {}", exe.display(), crate::TRAY_ARG))
+    }
+
+    fn current() -> Option<String> {
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey(RUN).ok()?.get_value(NAME).ok()
+    }
+
+    pub fn own_enabled() -> bool {
+        current().is_some() && list().iter().any(|e| e.id == format!("user_run|{NAME}") && e.enabled)
+    }
+
+    pub fn set_own(enable: bool) -> Result<(), String> {
+        if crate::fixes::is_applied(CHANGE) {
+            crate::fixes::revert(CHANGE)?;
+        }
+        if !enable {
+            // Our own entry from an earlier install, without a recorded change.
+            if current().is_some() {
+                RegKey::predef(HKEY_CURRENT_USER)
+                    .open_subkey_with_flags(RUN, KEY_SET_VALUE)
+                    .and_then(|k| k.delete_value(NAME))
+                    .map_err(|e| e.to_string())?;
+            }
+            return Ok(());
+        }
+        crate::fixes::apply_reg_change(
+            CHANGE,
+            t("Autostart: Bolid", "Startup: Bolid"),
+            on_off(false),
+            t("Startuje z Windows, ukryty przy zegarze", "Starts with Windows, hidden by the clock"),
+            RUN,
+            NAME,
+            crate::fixes::RegVal::String(command()?),
+        )?;
+        // Switched off in Task Manager earlier: that flag outlives the entry.
+        if !own_enabled() {
+            set_enabled(&format!("user_run|{NAME}"), true)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(windows)]
+pub use own::{own_enabled, set_own};
+
+#[cfg(not(windows))]
+pub fn own_enabled() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn set_own(_enable: bool) -> Result<(), String> {
+    Err(t("To działa tylko w Windows.", "This only works on Windows."))
+}
+
 #[cfg(windows)]
 pub use win::{list, off_flag, optional_enabled, set_enabled};
 

@@ -1,7 +1,7 @@
 {
   "name": "bolid",
   "private": true,
-  "version": "0.8.1",
+  "version": "1.0.0",
   "scripts": {
     "tauri": "tauri",
     "dev": "tauri dev",

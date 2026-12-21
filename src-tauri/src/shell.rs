@@ -36,6 +36,8 @@ pub fn page_target(page: &str) -> Option<(&'static str, &'static str)> {
         "startup_apps" => ("ms-settings:startupapps", ""),
         "disk_cleanup" => ("cleanmgr.exe", ""),
         "task_manager" => ("taskmgr.exe", ""),
+        "windows_update" => ("ms-settings:windowsupdate", ""),
+        "bolid_releases" => ("https://github.com/Racosti/Bolid/releases/latest", ""),
         "recovery" => ("ms-settings:recovery", ""),
         "gaming_captures" => ("ms-settings:gaming-gamedvr", ""),
         // Official driver pages (they list older versions too), opened in the browser.

@@ -76,6 +76,12 @@ pub struct Measurement {
     /// "gpu", "cpu" or "cap" (FPS held by a limit / V-Sync).
     #[serde(default)]
     pub bound: Option<String>,
+    /// What else held the game back, for the upgrade advice: "vram", "ram".
+    #[serde(default)]
+    pub limits: Vec<String>,
+    /// Laptop: plugged in, yet the battery drained under load. None = can't say.
+    #[serde(default)]
+    pub weak_charger: Option<bool>,
 }
 
 /* ---------- Pure parts (tested) ---------- */
@@ -261,8 +267,8 @@ pub fn cause_at(window: &[&Sample], vram_total: Option<f64>) -> (Cause, Option<S
     (Cause::Unknown, None)
 }
 
-/// Plain-language list of likely hitch causes, most frequent first.
-pub fn diagnose(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -> Vec<String> {
+/// Likely hitch causes, most frequent first: (cause, hitches, programs involved).
+fn hitch_causes(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -> Vec<(Cause, usize, Vec<String>)> {
     let hitches = stutter_times(frames);
     if hitches.is_empty() || samples.is_empty() {
         return vec![];
@@ -285,7 +291,27 @@ pub fn diagnose(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -
     list.sort_by_key(|x| std::cmp::Reverse(x.1));
     list.into_iter()
         .filter(|(c, n, _)| *c == Cause::Unknown || *n >= 2 || *n * 3 >= total)
+        .collect()
+}
+
+/// The same list in plain language.
+pub fn diagnose(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -> Vec<String> {
+    let total = stutter_times(frames).len();
+    hitch_causes(frames, samples, vram_total)
+        .into_iter()
         .map(|(c, n, who)| cause_text(c, n, total, &who.join(", ")))
+        .collect()
+}
+
+/// The causes that a hardware upgrade could remove, for the upgrade advice.
+fn memory_limits(frames: &[Frame], samples: &[Sample], vram_total: Option<f64>) -> Vec<String> {
+    hitch_causes(frames, samples, vram_total)
+        .into_iter()
+        .filter_map(|(c, _, _)| match c {
+            Cause::Vram => Some("vram".to_string()),
+            Cause::Paging => Some("ram".to_string()),
+            _ => None,
+        })
         .collect()
 }
 
@@ -509,6 +535,14 @@ pub fn throttle_notes(th: &Throttle) -> Vec<String> {
     out
 }
 
+/// For a laptop whose battery drains under load although it is plugged in.
+pub fn charger_note() -> String {
+    t(
+        "Laptop był podłączony, a mimo to bateria się rozładowywała: zasilacz daje mniej prądu, niż potrzeba pod obciążeniem. Użyj oryginalnego zasilacza (nie słabszego USB-C). Jeśli to oryginalny, tak może działać tryb najwyższej wydajności.",
+        "The laptop was plugged in, yet the battery drained: the charger delivers less power than the load needs. Use the original charger (not a weaker USB-C one). If it is the original, the highest performance mode may simply work this way.",
+    )
+}
+
 /* ---------- Saved results ---------- */
 
 fn file() -> std::path::PathBuf {
@@ -574,18 +608,16 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
     }
     let throttle = summarize(&run.cpu, &run.gpu);
     notes.extend(throttle_notes(&throttle));
+    let weak_charger = crate::battery::weak_charger(&run.power);
+    if weak_charger == Some(true) {
+        notes.push(charger_note());
+    }
     let causes = diagnose(&frames, &run.samples, run.vram_total);
     let mut adv = advise(&frames, run.refresh_hz);
     if x3d {
         adv.notes.extend(ccd_note(&run.samples));
     }
-    let (gpu, driver) = match platform::gpu_driver() {
-        Some((g, v)) => {
-            let d = nice_driver(&g, &v);
-            (Some(g), Some(d))
-        }
-        None => (None, None),
-    };
+    let (gpu, driver) = gpu_now().unzip();
     let os = crate::cpuinfo::get().os_build_full.clone();
     let m = Measurement {
         at: crate::fixes::now(),
@@ -604,6 +636,8 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
         latency_ms: adv.latency_ms,
         latency_kind: adv.latency_ms.and(latency_kind),
         bound: adv.bound,
+        limits: memory_limits(&frames, &run.samples, run.vram_total),
+        weak_charger,
     };
     save(&m);
     Ok(m)
@@ -618,6 +652,8 @@ pub struct Run {
     pub processes: Vec<String>,
     pub vram_total: Option<f64>,
     pub refresh_hz: Option<u32>,
+    /// Laptop power, once a second (empty on a desktop PC).
+    pub power: Vec<crate::battery::Reading>,
 }
 
 /// Graphics driver now, for the driver watch.
@@ -635,6 +671,28 @@ pub struct DriverWatch {
     pub os_changed: bool,
     /// "nvidia", "amd", "intel" or "" for the driver archive link.
     pub vendor: String,
+    /// What to do about shaders after a driver change (empty = nothing).
+    pub tip: String,
+}
+
+/// After a new driver games rebuild their shaders, which feels like stutter.
+/// NVIDIA can do that in idle time (Auto Shader Compilation, driver 595.97+).
+pub fn shader_tip(vendor: &str, driver: Option<&str>, driver_changed: bool) -> String {
+    if !driver_changed {
+        return String::new();
+    }
+    let mut s = t(
+        "Po zmianie sterownika gry budują pamięć shaderów od nowa, więc przycięcia w pierwszych minutach są normalne. Zmierz dopiero po chwili gry.",
+        "After a driver change games rebuild their shader cache, so hitches in the first minutes are normal. Measure after playing for a while.",
+    );
+    let version = driver.and_then(|d| d.parse::<f64>().ok()).unwrap_or(0.0);
+    if vendor == "nvidia" && version >= 595.97 {
+        s += &t(
+            " W NVIDIA App (Grafika → Ustawienia globalne → Pamięć shaderów) możesz włączyć „Auto Shader Compilation”: karta zrobi to w wolnym czasie. Działa dla gier DX12, które były już uruchamiane.",
+            " In the NVIDIA App (Graphics → Global Settings → Shader Cache) you can turn on \"Auto Shader Compilation\": the card then does it in idle time. Works for DX12 games you have already run.",
+        );
+    }
+    s
 }
 
 pub fn vendor_of(gpu: &str) -> &'static str {
@@ -654,8 +712,10 @@ pub fn watch_from(now_gpu: Option<String>, now_driver: Option<String>, now_os: O
     let last = history.iter().rev().find(|m| m.driver.is_some());
     let driver_changed = matches!((&now_driver, last.and_then(|m| m.driver.as_ref())), (Some(a), Some(b)) if a != b);
     let os_changed = matches!((&now_os, last.and_then(|m| m.os_build.as_ref())), (Some(a), Some(b)) if a != b);
+    let vendor = now_gpu.as_deref().map(vendor_of).unwrap_or("");
     DriverWatch {
-        vendor: now_gpu.as_deref().map(vendor_of).unwrap_or("").to_string(),
+        tip: shader_tip(vendor, now_driver.as_deref(), driver_changed),
+        vendor: vendor.to_string(),
         gpu: now_gpu,
         driver: now_driver,
         os_build: now_os,
@@ -668,14 +728,15 @@ pub fn watch_from(now_gpu: Option<String>, now_driver: Option<String>, now_os: O
     }
 }
 
+/// The main graphics card and its driver version as people know it.
+pub fn gpu_now() -> Option<(String, String)> {
+    let (g, v) = platform::gpu_driver()?;
+    let d = nice_driver(&g, &v);
+    Some((g, d))
+}
+
 pub fn driver_watch() -> DriverWatch {
-    let (gpu, driver) = match platform::gpu_driver() {
-        Some((g, v)) => {
-            let d = nice_driver(&g, &v);
-            (Some(g), Some(d))
-        }
-        None => (None, None),
-    };
+    let (gpu, driver) = gpu_now().unzip();
     let os = crate::cpuinfo::get().os_build_full.clone();
     watch_from(gpu, driver, (!os.is_empty()).then_some(os), &history())
 }
@@ -797,6 +858,9 @@ mod platform {
                 run.cpu.push(l);
             }
             n += 1;
+            if n.is_multiple_of(2) {
+                run.power.extend(crate::battery::read());
+            }
             if nvidia && n.is_multiple_of(2) {
                 match nvidia_reasons() {
                     Some(g) => run.gpu.push(g),
@@ -965,6 +1029,7 @@ mod tests {
         let d = diagnose(&f, &samples, Some(8.0 * GB));
         assert_eq!(d.len(), 1);
         assert!(d[0].starts_with("2 of 2 hitches") && d[0].contains("VRAM"));
+        assert_eq!(memory_limits(&f, &samples, Some(8.0 * GB)), vec!["vram"]);
         let quiet: Vec<Sample> = (0..10).map(|i| Sample { t: i as f64 * 500.0, ..Default::default() }).collect();
         assert!(diagnose(&f, &quiet, None)[0].contains("no cause visible"));
         let busy: Vec<Sample> = (0..10)
@@ -1012,10 +1077,16 @@ mod tests {
             latency_ms: None,
             latency_kind: None,
             bound: None,
+            limits: vec![],
+            weak_charger: None,
         };
         let w = watch_from(Some("NVIDIA GeForce".into()), Some("621.47".into()), Some("26100.1".into()), &[m("617.42")]);
         assert!(w.driver_changed && !w.os_changed);
         assert_eq!(w.vendor, "nvidia");
+        assert!(w.tip.contains("Auto Shader Compilation"));
+        assert!(!shader_tip("nvidia", Some("572.47"), true).contains("Auto Shader"));
+        assert!(!shader_tip("amd", Some("32.0.12011.1036"), true).is_empty());
+        assert!(shader_tip("nvidia", Some("621.47"), false).is_empty());
         assert_eq!(w.last_driver.as_deref(), Some("617.42"));
         // Old saved files without the new fields still load.
         let old = r#"[{"at":1,"game":"g","seconds":30,"boost":false,"fps":null,"throttle":{"samples":0,"cpu_limited_pct":0.0,"cpu_min_limit":null,"gpu_thermal_pct":null,"gpu_power_pct":null,"gpu_max_temp":null},"notes":[]}]"#;
