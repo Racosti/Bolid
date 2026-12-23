@@ -6,7 +6,7 @@ const UI = {
     tabAfter: "Po grze",
     lastGame: "Ostatnia gra",
     lastDetails: "Szczegóły",
-    autoOffer: "Rób to sam przy każdej grze…",
+    autoOffer: "Włączaj automatycznie przy każdej grze…",
     afterFoot: "Podsumowania powstają tylko przy włączonym trybie automatycznym i zostają na tym komputerze (ostatnie 60 gier).",
     afterEmpty: "Tu pojawi się podsumowanie każdej gry: ile trwała, jak nagrzała się karta, czy starczyło jej pamięci i czy ustawienia wróciły.",
     afterEmptyOff: "Włącz tryb automatyczny, a po każdej grze Bolid pokaże, ile trwała, jak nagrzała się karta, czy starczyło jej pamięci i czy ustawienia wróciły.",
@@ -16,6 +16,9 @@ const UI = {
     afterClearNote: "Ustawienia, pomiary i historia zmian zostają. Podsumowań nie da się przywrócić.",
     afterClearOk: "Usuń",
     afterFailed: (list) => `Po grze nie wróciło do poprzedniego stanu: ${list}.`,
+    afterClosed: (list) => `Nie uruchomiło się ponownie: ${list}. Otwórz sam z menu Start.`,
+    afterUnsure: (list) => `Cofnięte, ale Windows pokazuje inną wartość niż przed grą: ${list}.`,
+    changesUnread: "Nie udało się teraz odczytać listy zmian. Spróbuj za chwilę.",
     afterRetry: "Spróbuj ponownie",
     afterRetryOk: "Wszystkie ustawienia wróciły.",
     afterCrashAt: (title, time) => `${title} (${time}).`,
@@ -28,7 +31,7 @@ const UI = {
     afterRam: (p) => `RAM: najwięcej ${p}% zajęte.`,
     afterNoCrash: "Windows nie zapisał w tym czasie żadnej awarii.",
     afterLogUnread: "Dziennika Windows jeszcze nie odczytałem, więc nie wiem, czy była awaria.",
-    afterNoSteps: "Bolid niczego nie zmieniał: wszystko było już ustawione albo optymalizacja była włączona ręcznie.",
+    afterNoSteps: "Bolid niczego nie zmienił na czas tej gry.",
     afterSteps: (n, back, ended) => {
       const rest = n - back - ended;
       return `Zmiany na czas gry: ${n}. Przywrócone: ${back}${ended ? `, skończone razem z grą: ${ended}` : ""}${rest ? `, pozostałe (zobacz szczegóły): ${rest}` : ""}.`;
@@ -68,7 +71,7 @@ const UI = {
     perfReady: (s) => `Wróć do gry! Start za ${s} s`,
     perfSaving: "Liczę wynik…",
     perfNoCompare: "Tego pomiaru nie porównuję z innymi, bo gra nie była cały czas na pierwszym planie.",
-    recovered: (when) => `Lista zmian była uszkodzona, więc przywróciłem ją z kopii${when ? ` z ${when}` : ""}. Jeśli jakaś późniejsza zmiana na niej brakuje, Bolid jej już nie cofnie.`,
+    recovered: (when) => `Lista zmian była uszkodzona, więc przywróciłem ją z kopii${when ? ` z ${when}` : ""}. Jeśli brakuje na niej jakiejś późniejszej zmiany, Bolid już jej nie cofnie.`,
     recoveredOk: "Rozumiem",
     broken: "Lista zmian i jej kopia są uszkodzone. Bolid nie wie, co cofnąć, więc niczego nie zmieni, dopóki nie założysz nowej listy.",
     brokenGo: "Załóż nową listę…",
@@ -413,7 +416,7 @@ const UI = {
     tabAfter: "After the game",
     lastGame: "Last game",
     lastDetails: "Details",
-    autoOffer: "Do this by itself for every game…",
+    autoOffer: "Switch on automatically for every game…",
     afterFoot: "Reports are made only while automatic mode is on and stay on this PC (the last 60 games).",
     afterEmpty: "A report of each game appears here: how long it ran, how hot the card got, whether its memory was enough and whether the settings went back.",
     afterEmptyOff: "Switch on automatic mode, and after every game Bolid shows how long it ran, how hot the card got, whether its memory was enough and whether the settings went back.",
@@ -423,6 +426,9 @@ const UI = {
     afterClearNote: "Settings, measurements and the change history stay. Deleted reports can't be restored.",
     afterClearOk: "Delete",
     afterFailed: (list) => `Did not go back after the game: ${list}.`,
+    afterClosed: (list) => `Did not start again: ${list}. Open it yourself from the Start menu.`,
+    afterUnsure: (list) => `Undone, but Windows shows another value than before the game: ${list}.`,
+    changesUnread: "The list of changes can't be read right now. Try again in a moment.",
     afterRetry: "Try again",
     afterRetryOk: "All settings are back.",
     afterCrashAt: (title, time) => `${title} (${time}).`,
@@ -435,7 +441,7 @@ const UI = {
     afterRam: (p) => `RAM: at most ${p}% in use.`,
     afterNoCrash: "Windows logged no crash during this time.",
     afterLogUnread: "The Windows log has not been read yet, so I don't know if there was a crash.",
-    afterNoSteps: "Bolid changed nothing: everything was already set, or optimization was switched on by hand.",
+    afterNoSteps: "Bolid changed nothing for this game.",
     afterSteps: (n, back, ended) => {
       const rest = n - back - ended;
       return `Changes for the game: ${n}. Put back: ${back}${ended ? `, ended with the game: ${ended}` : ""}${rest ? `, the rest (see details): ${rest}` : ""}.`;

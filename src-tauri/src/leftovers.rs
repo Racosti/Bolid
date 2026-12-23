@@ -392,6 +392,7 @@ pub fn scan(id: &str) -> Result<Vec<Item>, String> {
 
 /// Remove the items the user ticked (looked up again, never taken from the UI).
 pub fn remove(id: &str, picked: &[String]) -> Result<Report, String> {
+    crate::fixes::ready()?;
     let snap = snapshot_gone(id)?;
     let items: Vec<Item> = scan(id)?
         .into_iter()

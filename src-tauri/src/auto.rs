@@ -134,16 +134,16 @@ fn file() -> std::path::PathBuf {
 }
 
 pub fn session() -> Option<Session> {
-    serde_json::from_str(&std::fs::read_to_string(file()).ok()?).ok()
+    let bytes = std::fs::read(file()).ok()?;
+    // A damaged marker still means that a session was not cleaned up. Which game
+    // it was is unknown, so it is ended, not resumed.
+    Some(serde_json::from_slice(&bytes).unwrap_or(Session { game: String::new(), since: 0, declined: vec![] }))
 }
 
 fn mark(s: &Session) -> Result<(), String> {
     std::fs::create_dir_all(fixes::data_dir()).map_err(|e| e.to_string())?;
     let text = serde_json::to_string(s).map_err(|e| e.to_string())?;
-    // Temp file, then rename: half a marker after a crash would be no marker.
-    let tmp = file().with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, file()).map_err(|e| e.to_string())
+    fixes::write_file(&file(), &text)
 }
 
 fn unmark() {
@@ -205,6 +205,7 @@ fn stop(relaunch: bool) {
     sessions::note_changes();
     let result = boost::off_auto(relaunch);
     sessions::settle();
+    sessions::recheck();
     match result {
         Ok(()) => {
             unmark();
@@ -228,17 +229,16 @@ pub fn retry() -> Result<(), String> {
     if sessions::playing() {
         return Err(t("Teraz działa gra. Bolid spróbuje ponownie, gdy ją zamkniesz.", "A game is running now. Bolid tries again when you close it."));
     }
-    {
-        let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
-        // Already undone from the list of changes: only the report is out of date.
-        if session().is_some() {
-            boost::off_auto(true)?;
-            unmark();
-            set_errors(vec![]);
-        }
+    let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+    // Without a session it was already undone from the list of changes, and
+    // only the report is out of date.
+    let result = if session().is_some() { boost::off_auto(true) } else { Ok(()) };
+    if result.is_ok() {
+        unmark();
+        set_errors(vec![]);
     }
     sessions::recheck();
-    Ok(())
+    result
 }
 
 /// The switch on the main page.
@@ -256,6 +256,7 @@ pub fn manual_off() -> Result<(), String> {
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     boost::off()?;
     sessions::undone_by_hand(None);
+    sessions::recheck();
     unmark();
     set_errors(vec![]);
     Ok(())
@@ -265,6 +266,7 @@ pub fn manual_off() -> Result<(), String> {
 pub fn undo(id: &str) -> Result<(), String> {
     fixes::revert(id)?;
     sessions::undone_by_hand(Some(id));
+    sessions::recheck();
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut s) = session() {
         s.declined.push(id.to_string());
@@ -277,6 +279,7 @@ pub fn undo(id: &str) -> Result<(), String> {
 pub fn undo_all() -> Result<(), String> {
     fixes::revert_all()?;
     sessions::undone_by_hand(None);
+    sessions::recheck();
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     if !boost_active() {
         unmark();
@@ -331,8 +334,9 @@ pub fn state() -> State {
                 step,
             })
             .collect(),
-        // Everything undone by hand, or nothing needed: not "on".
-        game: session().filter(|_| boost_active()).map(|s| s.game),
+        // Everything undone by hand, nothing needed, or the game is over and
+        // an undo failed: not "playing".
+        game: session().filter(|_| boost_active() && sessions::playing()).map(|s| s.game),
         errors: LAST_ERRORS.lock().unwrap_or_else(|p| p.into_inner()).clone(),
     }
 }
@@ -340,7 +344,7 @@ pub fn state() -> State {
 /* ---------- Watcher ---------- */
 
 /// Watch for games until Bolid closes. `changed` runs after every switch.
-pub fn watch(changed: impl Fn()) {
+pub fn watch(changed: impl Fn() + Clone + Send + 'static) {
     let Ok(mut sys) = sysinfo::System::new() else {
         return;
     };
@@ -366,7 +370,7 @@ pub fn watch(changed: impl Fn()) {
         sessions::recover(false);
     }
     // A sudden restart is in the Windows log only now.
-    sessions::check_crash();
+    sessions::check_crash(changed.clone());
     let mut last_sample = None;
     loop {
         std::thread::sleep(POLL);
@@ -391,8 +395,7 @@ pub fn watch(changed: impl Fn()) {
             Event::Stopped => {
                 stop(true);
                 sessions::finish(sessions::End::Closed);
-                changed();
-                sessions::check_crash();
+                sessions::check_crash(changed.clone());
             }
             Event::None => {
                 sessions::tick(tracker.present(), &mut last_sample);

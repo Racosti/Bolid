@@ -33,7 +33,7 @@ jobs:
         run: |
           TAG="v$(jq -r .version src-tauri/tauri.conf.json)"
           # A failed lookup (no network, no permission) must stop the run, not count as "no release".
-          TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft | not) | .tag_name')
           if [ "$EVENT" = push ] && grep -qxF "$TAG" <<< "$TAGS"; then
             echo "$TAG is already published, nothing to do."
             echo "build=false" >> "$GITHUB_OUTPUT"

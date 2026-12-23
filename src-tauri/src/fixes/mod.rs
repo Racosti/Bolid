@@ -18,7 +18,7 @@ mod store;
 mod windows;
 
 pub use store::{Change, Health};
-pub(crate) use store::now;
+pub(crate) use store::{now, set_aside, write_file};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FixPreview {
@@ -243,6 +243,7 @@ fn display_last(ids: &[String]) -> Vec<&String> {
 pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change, String> {
     let check_id = current.id;
     prune_finished();
+    ready()?;
     if is_applied(check_id) {
         return Err(already_applied());
     }
@@ -268,6 +269,12 @@ pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change,
         display_guard::start();
     }
     Ok(change)
+}
+
+/// Can a change be recorded? Asked before anything is touched, so a damaged
+/// list never leads to a change that has to be taken back at once.
+pub(crate) fn ready() -> Result<(), String> {
+    store::load().map(|_| ())
 }
 
 fn already_applied() -> String {
@@ -395,10 +402,23 @@ fn worst(steps: &[Outcome]) -> Outcome {
 
 /// Read back what an undo should have restored.
 pub(crate) fn outcome(c: &Change) -> Outcome {
-    if is_applied(&c.check_id) {
+    // Without a readable list nobody knows that it was undone.
+    if ready().is_err() || is_applied(&c.check_id) {
         return Outcome::Failed;
     }
     worst(&outcomes(&c.undo))
+}
+
+/// Apps closed by this change that are not running again (exe names).
+pub(crate) fn not_restarted(c: &Change) -> Vec<String> {
+    c.undo
+        .iter()
+        .filter(|u| outcomes(std::slice::from_ref(u)) == [Outcome::Closed])
+        .filter_map(|u| match u {
+            Undo::Relaunch { exe, .. } => exe.rsplit(['\\', '/']).next().map(String::from),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(windows)]
@@ -491,6 +511,7 @@ pub(crate) fn apply_reg_change(
     name: &str,
     value: RegVal,
 ) -> Result<Change, String> {
+    ready()?;
     if is_applied(id) {
         return Err(already_applied());
     }

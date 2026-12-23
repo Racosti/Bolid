@@ -185,7 +185,7 @@ fn update_in<R>(dir: &Path, f: impl FnOnce(&mut Vec<Change>) -> Result<R, String
 }
 
 /// Keep a damaged file for a closer look instead of overwriting it.
-fn set_aside(dir: &Path, name: &str) -> Result<(), String> {
+pub(crate) fn set_aside(dir: &Path, name: &str) -> Result<(), String> {
     let stem = name.trim_end_matches(".json");
     match std::fs::rename(dir.join(name), dir.join(format!("{stem}.damaged-{}.json", now()))) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -214,7 +214,7 @@ fn save_in(dir: &Path, changes: &[Change]) -> Result<(), String> {
 
 /// Temp file, flushed to the drive, then renamed: a crash or power cut can
 /// never leave a half-written list.
-fn write_file(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;

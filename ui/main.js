@@ -492,6 +492,10 @@ function sessionNews(r) {
   if (failed.length) return { warn: true, text: s.afterFailed(failed.map((x) => x.change.title).join(", ")) };
   if (r.crash) return { warn: true, text: s.afterCrashAt(r.crash.title, clock(r.crash.time)) };
   if (vramMinutes(r) >= 1) return { warn: true, text: s.afterVram(vramMinutes(r)) };
+  const closed = r.steps.flatMap((x) => x.apps || []);
+  if (closed.length) return { warn: true, text: s.afterClosed(closed.join(", ")) };
+  const odd = r.steps.filter((x) => x.outcome === "unsure" || x.outcome === "closed");
+  if (odd.length) return { warn: true, text: s.afterUnsure(odd.map((x) => x.change.title).join(", ")) };
   if (!r.steps.length) return { warn: false, text: "" };
   const n = (o) => r.steps.filter((x) => x.outcome === o).length;
   return { warn: false, text: s.afterSteps(r.steps.length, n("back"), n("ended")) };
@@ -501,20 +505,22 @@ function renderSessions() {
   const s = S();
   const last = state.sessions[0];
   const auto = state.settings?.auto;
-  const failed = last && failedSteps(last).length > 0;
+  // While a game runs, its own settings are on and nothing can be retried.
+  const playing = !!auto?.game;
+  const failed = state.sessions.some((r) => failedSteps(r).length > 0);
   setDot("tab-after", failed ? "warn" : "");
 
   // First page: one line about the last game, or the offer to automate it.
   const box = $("last-game");
   box.replaceChildren();
-  if (last && !state.boost.active) {
+  if (last && !playing && (failed || !state.boost.active)) {
     const news = sessionNews(last);
     const p = el("p", "sub small");
     p.append(el("strong", null, `${s.lastGame}: `), `${last.name}, ${playedText(last)}. `, el("span", news.warn ? "warn" : null, news.text));
     const more = el("button", "link small", s.lastDetails);
     more.addEventListener("click", () => showSession(last));
     box.append(p, more);
-    if (failed && !auto?.game) box.append(retryButton());
+    if (failed) box.append(retryButton());
   }
   if (auto && !auto.on) {
     const offer = el("button", "link small", s.autoOffer);
@@ -532,7 +538,8 @@ function renderSessions() {
     main.append(el("div", "title", r.name), el("div", "line wrap", news.text || s.afterNoSteps));
     const btn = el("button", "secondary small", s.lastDetails);
     btn.addEventListener("click", () => showSession(r));
-    li.append(el("span", `led ${news.warn ? "warn" : "ok"}`), main, el("span", "tag", playedText(r)), el("span", "tag", new Date(r.start * 1000).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" })), btn);
+    if (failedSteps(r).length && !playing) main.append(retryButton());
+    li.append(el("span", `led ${news.warn ? "warn" : r.log_read ? "ok" : ""}`), main, el("span", "tag", playedText(r)), el("span", "tag", new Date(r.start * 1000).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" })), btn);
     list.append(li);
   }
   $("after-clear").hidden = !state.sessions.length;
@@ -562,8 +569,8 @@ async function retrySession() {
   }
   await loadSettings();
   await Promise.all([loadSessions(), loadChanges(), refreshBoost()]);
-  const last = state.sessions[0];
-  if (last && !failedSteps(last).length) toast(S().afterRetryOk);
+  const good = ["back", "ended", "left", "by_hand"];
+  if (state.sessions[0]?.steps.every((x) => good.includes(x.outcome))) toast(S().afterRetryOk);
 }
 
 async function showSession(r) {
@@ -589,7 +596,7 @@ async function showSession(r) {
     const ul = el("ul");
     for (const x of r.steps) {
       const li = el("li");
-      li.append(el("strong", null, x.change.title), el("span", `step-detail${x.outcome === "failed" ? " warn" : ""}`, s.outcome[x.outcome] || "—"));
+      li.append(el("strong", null, x.change.title), el("span", `step-detail${["failed", "unsure", "closed"].includes(x.outcome) ? " warn" : ""}`, [s.outcome[x.outcome] || "—", (x.apps || []).join(", ")].filter(Boolean).join(": ")));
       ul.append(li);
     }
     body.append(el("h3", "step-head", s.afterStepsTitle), ul);
@@ -1648,9 +1655,11 @@ function changeRow(c) {
 async function loadChanges() {
   const s = S();
   let changes = [];
+  let unread = false;
   try {
     changes = await invoke("list_changes", { lang });
   } catch (e) {
+    unread = true;
     fail(e);
   }
   const health = await invoke("changes_health").catch(() => null);
@@ -1661,7 +1670,7 @@ async function loadChanges() {
   $("undo-all").disabled = changes.length === 0;
   const list = $("changes-list");
   list.replaceChildren(...newest.map(changeRow));
-  if (!changes.length) list.append(el("li", "empty", health?.broken ? s.broken : s.changesEmpty));
+  if (!changes.length) list.append(el("li", "empty", health?.broken ? s.broken : unread ? s.changesUnread : s.changesEmpty));
   // The main page shows the same list, like before, whenever there is anything to undo.
   $("home-changes").hidden = changes.length === 0;
   $("home-changes-list").replaceChildren(...newest.map(changeRow));

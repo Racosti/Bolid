@@ -264,8 +264,10 @@ ConvertTo-Json -InputObject $o -Compress -Depth 3"#
         .map_err(|e| t(format!("Nie udało się odczytać dziennika: {e}"), format!("Could not read the event log: {e}")))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let text = text.trim().trim_start_matches('\u{feff}');
-    if text.is_empty() {
-        return Ok(vec![]);
+    // No events is "[]". Nothing at all means PowerShell was blocked or failed,
+    // which must not look like "no crashes".
+    if text.is_empty() || !out.status.success() {
+        return Err(t("Windows nie pozwolił odczytać dziennika zdarzeń.", "Windows did not allow reading the event log."));
     }
     serde_json::from_str(text).map_err(|e| t(format!("Nieczytelny dziennik: {e}"), format!("Unreadable event log: {e}")))
 }

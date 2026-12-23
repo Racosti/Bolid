@@ -63,6 +63,9 @@ pub struct Step {
     pub change: Change,
     /// None while the game runs.
     pub outcome: Option<Outcome>,
+    /// Apps that did not start again.
+    #[serde(default)]
+    pub apps: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -106,6 +109,10 @@ pub struct Report {
     /// Was the Windows log read? Without it "no crash" would be a guess.
     #[serde(default)]
     pub log_read: bool,
+    /// Too short to show. Kept only until the Windows log says whether the game
+    /// crashed.
+    #[serde(default)]
+    pub pending: bool,
 }
 
 impl Report {
@@ -121,6 +128,7 @@ impl Report {
             steps: vec![],
             crash: None,
             log_read: false,
+            pending: false,
         }
     }
 
@@ -133,7 +141,7 @@ impl Report {
     /// to the game) replaces the earlier one.
     fn note(&mut self, changes: Vec<Change>) {
         for change in changes {
-            let step = Step { change, outcome: None };
+            let step = Step { change, outcome: None, apps: vec![] };
             match self.steps.iter_mut().find(|s| s.change.check_id == step.change.check_id) {
                 Some(s) if s.change != step.change => *s = step,
                 Some(_) => {}
@@ -151,11 +159,16 @@ impl Report {
     fn settle(&mut self, outcome: impl Fn(&Change) -> Outcome) {
         for s in self.steps.iter_mut().filter(|s| matches!(s.outcome, None | Some(Outcome::Failed))) {
             s.outcome = Some(outcome(&s.change));
+            s.apps = if s.outcome == Some(Outcome::Closed) { fixes::not_restarted(&s.change) } else { vec![] };
         }
     }
 
+    fn failed(&self) -> bool {
+        self.steps.iter().any(|s| s.outcome == Some(Outcome::Failed))
+    }
+
     fn worth_keeping(&self) -> bool {
-        self.played >= SHORT || self.crash.is_some() || self.steps.iter().any(|s| s.outcome == Some(Outcome::Failed))
+        self.played >= SHORT || self.crash.is_some() || self.failed()
     }
 }
 
@@ -174,9 +187,7 @@ fn list_file() -> std::path::PathBuf {
 
 fn write<T: Serialize>(path: &std::path::Path, v: &T) -> Result<(), String> {
     std::fs::create_dir_all(fixes::data_dir()).map_err(|e| e.to_string())?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, serde_json::to_string_pretty(v).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, path).map_err(|e| e.to_string())
+    fixes::write_file(path, &serde_json::to_string_pretty(v).map_err(|e| e.to_string())?)
 }
 
 /// Do something with the current game and save it. Nothing without one.
@@ -198,6 +209,8 @@ pub fn switched(name: &str, exe: &str) {
     with_play(|p| {
         p.name = name.into();
         p.exe = exe.into();
+        // That was the launcher's priority; the game's own is noted if it is set.
+        p.steps.retain(|s| s.change.check_id != "game_priority");
     });
 }
 
@@ -259,11 +272,13 @@ pub fn finish(end: End) {
     let _ = std::fs::remove_file(play_file());
 }
 
-fn save(p: Report) {
-    if !p.worth_keeping() {
-        return;
-    }
-    if let Err(e) = update(|all| all.push(p)) {
+fn save(mut p: Report) {
+    p.pending = !p.worth_keeping();
+    let saved = update(|all| {
+        all.retain(|r| !r.pending);
+        all.push(p);
+    });
+    if let Err(e) = saved {
         fixes::log(&format!("SESSION not saved: {e}"));
     }
 }
@@ -281,13 +296,21 @@ pub fn recover(resume: bool) {
     }
 }
 
-fn load() -> Vec<Report> {
-    std::fs::read_to_string(list_file()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+/// An error means the file can't be opened right now, so it must not be replaced.
+fn load() -> Result<Vec<Report>, String> {
+    match std::fs::read(list_file()) {
+        Ok(b) => match serde_json::from_slice(&b) {
+            Ok(all) => Ok(all),
+            Err(_) => fixes::set_aside(&fixes::data_dir(), "sessions.json").map(|_| vec![]),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 fn update(f: impl FnOnce(&mut Vec<Report>)) -> Result<(), String> {
     let _guard = FILE.lock().unwrap_or_else(|e| e.into_inner());
-    let mut all = load();
+    let mut all = load()?;
     f(&mut all);
     let skip = all.len().saturating_sub(KEEP);
     all.drain(..skip);
@@ -296,7 +319,9 @@ fn update(f: impl FnOnce(&mut Vec<Report>)) -> Result<(), String> {
 
 /// Saved reports, newest first.
 pub fn list() -> Vec<Report> {
-    let mut all = load();
+    let _guard = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = load().unwrap_or_default();
+    all.retain(|r| !r.pending);
     all.reverse();
     all
 }
@@ -306,9 +331,21 @@ pub fn clear() -> Result<(), String> {
 }
 
 /// Look in the Windows log for a crash during the last game. It takes a few
-/// seconds, so it runs after the report is already on the screen.
-pub fn check_crash() {
-    let Some(r) = load().pop().filter(|r| !r.log_read) else {
+/// seconds, so it runs on its own thread after the report is already on the
+/// screen, and calls `changed` when it is done.
+pub fn check_crash(changed: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(move || {
+        find_crash();
+        changed();
+    });
+}
+
+fn find_crash() {
+    let last = {
+        let _guard = FILE.lock().unwrap_or_else(|e| e.into_inner());
+        load().ok().and_then(|mut all| all.pop())
+    };
+    let Some(r) = last.filter(|r| !r.log_read) else {
         return;
     };
     // After a sudden restart Windows logs the crash when it starts again. More
@@ -322,14 +359,19 @@ pub fn check_crash() {
         if let Some(x) = all.iter_mut().find(|x| x.start == r.start) {
             x.log_read = true;
             x.crash = found.map(|c| Crash { time: c.time, kind: c.kind, title: c.title, detail: c.detail });
+            x.pending = !x.worth_keeping();
         }
+        all.retain(|x| !(x.pending && x.log_read));
     });
 }
 
-/// After another try at undoing: update what did not go back before.
+/// After another undo: update every report that still says something failed.
 pub fn recheck() {
+    if !list().iter().any(Report::failed) {
+        return;
+    }
     let _ = update(|all| {
-        if let Some(r) = all.last_mut() {
+        for r in all.iter_mut().filter(|r| r.failed()) {
             r.settle(fixes::outcome);
         }
     });

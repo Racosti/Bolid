@@ -537,7 +537,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 update::clean_up();
-                auto::watch(|| {
+                auto::watch(move || {
                     let _ = handle.emit_to(MAIN, "auto-changed", ());
                 });
             });
