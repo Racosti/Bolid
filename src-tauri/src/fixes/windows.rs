@@ -68,7 +68,11 @@ pub fn apply(check_id: &str) -> Result<Vec<Undo>, String> {
             }
             let mut undo = vec![];
             for p in plans {
-                display::set_refresh(&p.device, p.width, p.height, p.best)?;
+                if let Err(e) = display::set_refresh(&p.device, p.width, p.height, p.best) {
+                    // Put back the monitors that already changed, then report.
+                    let _ = revert(&undo);
+                    return Err(e);
+                }
                 undo.push(Undo::Refresh {
                     device: p.device,
                     width: p.width,
@@ -144,7 +148,10 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
                 if let Ok(k) = RegKey::predef(HKEY_CURRENT_USER)
                     .open_subkey_with_flags(path, winreg::enums::KEY_SET_VALUE)
                 {
-                    let _ = k.delete_value(name);
+                    match k.delete_value(name) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                        _ => {}
+                    }
                 }
             }
             Undo::PowerPlan { guid } => {
@@ -153,8 +160,11 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
             Undo::Mouse { values } => set_mouse(*values)?,
             Undo::Priority { pid, exe, previous } => {
                 // Only if the same game is still running; a closed game needs nothing.
-                if is_running(*pid, exe) {
-                    priority::set(*pid, *previous);
+                if is_running(*pid, exe) && !priority::set(*pid, *previous) && is_running(*pid, exe) {
+                    return Err(t(
+                        "Windows nie pozwolił przywrócić priorytetu gry. Wróci sam po jej zamknięciu.",
+                        "Windows did not allow putting the game's priority back. It goes back when the game closes.",
+                    ));
                 }
             }
             Undo::RegImport { file } => reg_import(file)?,
@@ -183,6 +193,43 @@ pub fn revert(undo: &[Undo]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Read back every step of an undo that has been carried out.
+pub fn outcomes(undo: &[Undo]) -> Vec<super::Outcome> {
+    use super::Outcome::{Back, Closed, Ended, Left, Unsure};
+    let same = |ok: bool| if ok { Back } else { Unsure };
+    let running = undo.iter().any(|u| matches!(u, Undo::Relaunch { .. })).then(running_names).unwrap_or_default();
+    undo.iter()
+        .map(|u| match u {
+            Undo::RegValue { path, name, previous } => same(read(path, name) == *previous),
+            // The plan is only skipped when the user picked another one.
+            Undo::PowerPlan { guid } => match power_plan::active_guid() {
+                Ok(g) if g.eq_ignore_ascii_case(guid) => Back,
+                Ok(g) if g != power_plan::HIGH => Left,
+                _ => Unsure,
+            },
+            Undo::Mouse { values } => same(get_mouse().is_ok_and(|v| v == *values)),
+            Undo::Priority { pid, exe, previous } => {
+                if is_running(*pid, exe) {
+                    same(priority::get(*pid) == Some(*previous))
+                } else {
+                    Ended
+                }
+            }
+            Undo::Relaunch { exe, .. } => {
+                let name = std::path::Path::new(exe).file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+                if running.contains(&name) {
+                    Back
+                } else {
+                    Closed
+                }
+            }
+            Undo::HklmDword { path, name, previous } => same(hklm_dword(path, name) == *previous),
+            // Not used by game optimization and not comparable here.
+            Undo::RegImport { .. } | Undo::Refresh { .. } => Unsure,
+        })
+        .collect()
 }
 
 /// Close apps for a one-click fix. Undo starts the closed ones again.

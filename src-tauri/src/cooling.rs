@@ -123,11 +123,27 @@ pub fn report() -> CoolingReport {
     CoolingReport { verdict, runs, days_since }
 }
 
+/// Keep the latest 24 runs, and always the first one for each power source and
+/// plan: every later run is compared with it.
+fn trim(all: &mut Vec<CoolingRun>) {
+    let recent = all.len().saturating_sub(24);
+    let mut bases: Vec<(bool, String)> = vec![];
+    let mut i = 0;
+    all.retain(|r| {
+        let key = (r.on_battery, r.plan.clone());
+        let base = !bases.contains(&key);
+        if base {
+            bases.push(key);
+        }
+        i += 1;
+        base || i > recent
+    });
+}
+
 fn save(r: &CoolingRun) {
     let mut all = history();
     all.push(r.clone());
-    let skip = all.len().saturating_sub(24);
-    let all: Vec<_> = all.into_iter().skip(skip).collect();
+    trim(&mut all);
     let f = file();
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -234,6 +250,15 @@ mod tests {
 
     fn r(at: u64, score: f64) -> CoolingRun {
         CoolingRun { at, score, perf_pct: None, min_limit: None, cpu_temp: None, on_battery: false, plan: "p".into(), weak_charger: None }
+    }
+
+    #[test]
+    fn first_run_is_never_dropped() {
+        let mut all: Vec<_> = (0..40).map(|i| r(i, 100.0 - i as f64)).collect();
+        trim(&mut all);
+        assert_eq!((all.len(), all[0].at, all[1].at), (25, 0, 16));
+        trim(&mut all);
+        assert_eq!((all.len(), all[0].at), (25, 0));
     }
 
     #[test]

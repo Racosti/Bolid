@@ -4,6 +4,13 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
+/// A program the user told Bolid to treat as a game.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct OwnGame {
+    pub name: String,
+    pub path: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -13,6 +20,8 @@ pub struct Settings {
     pub auto_steps: Vec<String>,
     /// Ask GitHub about a new version when Bolid starts.
     pub check_updates: bool,
+    /// Games added by hand.
+    pub games: Vec<OwnGame>,
 }
 
 static CURRENT: Mutex<Option<Settings>> = Mutex::new(None);

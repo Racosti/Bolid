@@ -20,6 +20,7 @@ const state = {
   watch: null, // graphics driver / Windows build now vs. last measurement
   cooling: null, // cooling log
   upgrade: null, // "what to upgrade" advice
+  sessions: [], // after-game reports, newest first
   settings: null, // { version, auto, autorun, check_updates }
   update: null, // last answer about a newer version
   installing: false, // an update is being downloaded
@@ -60,7 +61,8 @@ function toast(msg, isErr = false) {
 const fail = (e) => toast(`${S().error}: ${e}`, true);
 
 // One dialog for every confirmation. Resolves true when the user clicks OK.
-function ask({ title, body, note, ok, cancel, danger = false }) {
+// `info`: nothing to confirm, only a button that closes it.
+function ask({ title, body, note, ok, cancel, danger = false, info = false }) {
   const dlg = $("ask");
   $("ask-title").textContent = title;
   $("ask-body").replaceChildren(...(body ? [body] : []));
@@ -68,6 +70,7 @@ function ask({ title, body, note, ok, cancel, danger = false }) {
   const okBtn = $("ask-ok");
   okBtn.textContent = ok || S().apply;
   $("ask-cancel").textContent = cancel || S().cancel;
+  $("ask-cancel").hidden = info;
   okBtn.classList.toggle("danger", danger);
   return new Promise((resolve) => {
     const done = (v) => {
@@ -131,6 +134,7 @@ async function loadChecks() {
   try {
     state.checks = await invoke("run_checks", { lang });
   } catch (e) {
+    state.checks = []; // old results would look like fresh ones
     fail(e);
   }
   renderChecks();
@@ -139,9 +143,11 @@ async function loadChecks() {
 function renderChecks() {
   const s = S();
   const warns = state.checks.filter((r) => r.status === "warn");
-  $("checks-summary").textContent = s.found(warns.length);
+  const unread = state.checks.filter((r) => r.status === "unknown").length;
+  const failed = !state.checks.length;
+  $("checks-summary").textContent = failed ? s.checksFailed : !warns.length && unread ? s.foundUnread(unread) : s.found(warns.length);
   $("nav-checks").textContent = warns.length || "";
-  renderBoard(warns);
+  renderBoard(warns, unread, failed);
 
   const order = { warn: 0, info: 1, ok: 2, unknown: 3 };
   const sorted = [...state.checks].sort((a, b) => order[a.status] - order[b.status]);
@@ -149,7 +155,7 @@ function renderChecks() {
   renderFixAll();
   const box = $("results");
   box.replaceChildren(...shown.map(checkCard));
-  if (!shown.length) box.append(el("p", "sub", s.noIssues));
+  if (!shown.length && !failed) box.append(el("p", "sub", s.noIssues));
 }
 
 // The dashboard and the sidebar LEDs: one LED per area, lit amber when a check there needs fixing.
@@ -170,13 +176,19 @@ function setDot(id, status) {
   $(`dot-${id}`).className = `dot ${status || ""}`;
 }
 
-function renderBoard(warns) {
+// "Fine" only when something was really read: an area where every check failed stays grey.
+function areaState(checks) {
+  if (checks.some((r) => r.status === "warn")) return "warn";
+  return checks.some((r) => r.status !== "unknown") ? "ok" : "";
+}
+
+function renderBoard(warns, unread, failed) {
   const s = S();
-  const [strong, rest] = s.headline(warns.length);
+  const [strong, rest] = failed ? s.headlineFailed : !warns.length && unread ? s.headlineUnread : s.headline(warns.length);
   const h = $("headline");
   const em = el("em", null, strong);
   h.replaceChildren(em, document.createTextNode(rest));
-  h.classList.toggle("good", warns.length === 0);
+  h.classList.toggle("good", warns.length === 0 && !failed);
   $("trace").closest(".post").classList.toggle("hot", warns.length > 0);
 
   const trace = $("trace");
@@ -184,12 +196,12 @@ function renderBoard(warns) {
   for (const a of AREAS) {
     const inArea = state.checks.filter((r) => areaOf(r.category) === a);
     const bad = inArea.filter((r) => r.status === "warn");
-    const node = el("button", `node ${bad.length ? "warn" : inArea.length ? "ok" : ""}`);
+    const node = el("button", `node ${areaState(inArea)}`);
     const pad = el("span", "pad");
     // Our own fixed SVG markup only, never data from the system.
     pad.innerHTML = PART_ICON[a];
-    const sample = inArea.find((r) => r.status === "ok") || inArea[0];
-    const summary = bad.length ? s.nodeWarn(bad.length) : sample ? sample.found : "—";
+    const sample = inArea.find((r) => r.status === "ok") || inArea.find((r) => r.status !== "unknown");
+    const summary = bad.length ? s.nodeWarn(bad.length) : sample ? sample.found : inArea.length ? s.nodeUnread : "—";
     const r = el("span", "r", summary);
     r.title = summary;
     node.append(pad, el("span", "n", s.area[a]), r);
@@ -205,10 +217,9 @@ function renderBoard(warns) {
   for (const box of document.querySelectorAll("#qled > div")) {
     const cats = LED_AREA[box.dataset.area];
     const inArea = state.checks.filter((r) => cats.includes(areaOf(r.category)));
-    const warn = inArea.some((r) => r.status === "warn");
-    box.querySelector(".led").className = `led ${warn ? "warn" : inArea.length ? "ok" : ""}`;
+    box.querySelector(".led").className = `led ${areaState(inArea)}`;
   }
-  setDot("home", warns.length ? "warn" : "ok");
+  setDot("home", failed ? "" : warns.length ? "warn" : "ok");
 }
 
 // One card per check, with the same content as before: what was found, what to do,
@@ -365,6 +376,8 @@ async function fixAll() {
       const r = await invoke("apply_fixes", { ids: fixIds, lang });
       done += r.done.length;
       errors.push(...r.errors);
+      // Before the cleanup: the question about the screen waits only 15 s.
+      await confirmDisplay();
     }
     if (ids.includes("__clean")) {
       const r = await invoke("clean_run", { ids: clean.map((c) => c.id), lang });
@@ -373,8 +386,8 @@ async function fixAll() {
     }
   } catch (e) {
     errors.push(String(e));
+    await confirmDisplay();
   }
-  await confirmDisplay();
   btn.disabled = false;
   if (errors.length) fail(`${s.fixAllPartial(done)}\n${errors.join("\n")}`);
   else toast(s.fixAllDone(done));
@@ -424,6 +437,7 @@ async function refreshBoost() {
   btn.classList.toggle("secondary", b.active);
   btn.disabled = !b.active && b.steps.length === 0;
   $("boost-power").disabled = btn.disabled;
+  renderSessions();
 }
 
 async function boostClick() {
@@ -450,6 +464,151 @@ async function boostClick() {
   }
   await loadSettings();
   await Promise.all([refreshBoost(), loadChanges(), loadChecks()]);
+}
+
+/* ---------- After the game ---------- */
+
+async function loadSessions() {
+  state.sessions = await invoke("sessions_list").catch(() => []);
+  renderSessions();
+}
+
+const failedSteps = (r) => r.steps.filter((x) => x.outcome === "failed");
+const vramMinutes = (r) => Math.round(r.peaks.vram_full_secs / 60);
+
+function playedText(r) {
+  const s = S();
+  const min = Math.floor(r.played / 60);
+  const d = s.duration(Math.floor(min / 60), min % 60);
+  return r.end === "closed" ? d : s.afterAtLeast(d);
+}
+
+const clock = (secs) => new Date(secs * 1000).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
+
+// The one thing worth saying first: an undo that failed, a crash, full memory, or that all is well.
+function sessionNews(r) {
+  const s = S();
+  const failed = failedSteps(r);
+  if (failed.length) return { warn: true, text: s.afterFailed(failed.map((x) => x.change.title).join(", ")) };
+  if (r.crash) return { warn: true, text: s.afterCrashAt(r.crash.title, clock(r.crash.time)) };
+  if (vramMinutes(r) >= 1) return { warn: true, text: s.afterVram(vramMinutes(r)) };
+  const closed = r.steps.flatMap((x) => x.apps || []);
+  if (closed.length) return { warn: true, text: s.afterClosed(closed.join(", ")) };
+  const odd = r.steps.filter((x) => x.outcome === "unsure" || x.outcome === "closed");
+  if (odd.length) return { warn: true, text: s.afterUnsure(odd.map((x) => x.change.title).join(", ")) };
+  if (!r.steps.length) return { warn: false, text: "" };
+  const n = (o) => r.steps.filter((x) => x.outcome === o).length;
+  return { warn: false, text: s.afterSteps(r.steps.length, n("back"), n("ended")) };
+}
+
+function renderSessions() {
+  const s = S();
+  const last = state.sessions[0];
+  const auto = state.settings?.auto;
+  // While a game runs, its own settings are on and nothing can be retried.
+  const playing = !!auto?.game;
+  const failed = state.sessions.some((r) => failedSteps(r).length > 0);
+  setDot("tab-after", failed ? "warn" : "");
+
+  // First page: one line about the last game, or the offer to automate it.
+  const box = $("last-game");
+  box.replaceChildren();
+  if (last && !playing && (failed || !state.boost.active)) {
+    const news = sessionNews(last);
+    const p = el("p", "sub small");
+    p.append(el("strong", null, `${s.lastGame}: `), `${last.name}, ${playedText(last)}. `, el("span", news.warn ? "warn" : null, news.text));
+    const more = el("button", "link small", s.lastDetails);
+    more.addEventListener("click", () => showSession(last));
+    box.append(p, more);
+    if (failed) box.append(retryButton());
+  }
+  if (auto && !auto.on) {
+    const offer = el("button", "link small", s.autoOffer);
+    offer.addEventListener("click", editAuto);
+    box.append(offer);
+  }
+  box.hidden = !box.children.length;
+
+  const list = $("after-list");
+  list.replaceChildren();
+  for (const r of state.sessions) {
+    const li = el("li");
+    const main = el("div", "main");
+    const news = sessionNews(r);
+    main.append(el("div", "title", r.name), el("div", "line wrap", news.text || s.afterNoSteps));
+    const btn = el("button", "secondary small", s.lastDetails);
+    btn.addEventListener("click", () => showSession(r));
+    if (failedSteps(r).length && !playing) main.append(retryButton());
+    li.append(el("span", `led ${news.warn ? "warn" : r.log_read ? "ok" : ""}`), main, el("span", "tag", playedText(r)), el("span", "tag", new Date(r.start * 1000).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" })), btn);
+    list.append(li);
+  }
+  $("after-clear").hidden = !state.sessions.length;
+  if (!state.sessions.length) {
+    const li = el("li", "empty");
+    li.append(el("span", null, auto && !auto.on ? s.afterEmptyOff : s.afterEmpty));
+    if (auto && !auto.on) {
+      const btn = el("button", "small", s.afterTurnOn);
+      btn.addEventListener("click", editAuto);
+      li.append(btn);
+    }
+    list.append(li);
+  }
+}
+
+function retryButton() {
+  const btn = el("button", "small", S().afterRetry);
+  btn.addEventListener("click", retrySession);
+  return btn;
+}
+
+async function retrySession() {
+  try {
+    await invoke("session_retry", { lang });
+  } catch (e) {
+    fail(e);
+  }
+  await loadSettings();
+  await Promise.all([loadSessions(), loadChanges(), refreshBoost()]);
+  const good = ["back", "ended", "left", "by_hand"];
+  if (state.sessions[0]?.steps.every((x) => good.includes(x.outcome))) toast(S().afterRetryOk);
+}
+
+async function showSession(r) {
+  const s = S();
+  const gb = (v) => v.toLocaleString(lang, { maximumFractionDigits: 1 });
+  const p = r.peaks;
+  const body = el("div");
+  const facts = el("ul");
+  const fact = (text, note) => {
+    const li = el("li", null, text);
+    if (note) li.append(el("span", "step-detail", note));
+    facts.append(li);
+  };
+  fact(`${new Date(r.start * 1000).toLocaleString(lang, { dateStyle: "long", timeStyle: "short" })}, ${playedText(r)}`, s.afterEnd[r.end]);
+  if (r.crash) fact(s.afterCrashAt(r.crash.title, clock(r.crash.time)), r.crash.detail);
+  else fact(r.log_read ? s.afterNoCrash : s.afterLogUnread);
+  fact(p.gpu_temp == null ? s.afterTempNone : s.afterTemp(Math.round(p.gpu_temp)));
+  if (vramMinutes(r) >= 1) fact(s.afterVram(vramMinutes(r)), s.afterVramTip);
+  else fact(p.vram_gb == null ? s.afterVramNone : s.afterVramOk(gb(p.vram_gb), gb(p.vram_total_gb)));
+  if (p.ram_pct != null) fact(s.afterRam(Math.round(p.ram_pct)));
+  body.append(facts);
+  if (r.steps.length) {
+    const ul = el("ul");
+    for (const x of r.steps) {
+      const li = el("li");
+      li.append(el("strong", null, x.change.title), el("span", `step-detail${["failed", "unsure", "closed"].includes(x.outcome) ? " warn" : ""}`, [s.outcome[x.outcome] || "—", (x.apps || []).join(", ")].filter(Boolean).join(": ")));
+      ul.append(li);
+    }
+    body.append(el("h3", "step-head", s.afterStepsTitle), ul);
+  } else body.append(el("p", "sub", s.afterNoSteps));
+  await ask({ title: r.name, body, ok: s.close, info: true });
+}
+
+async function clearSessions() {
+  const s = S();
+  if (!(await ask({ title: s.afterClearAsk, note: s.afterClearNote, ok: s.afterClearOk, danger: true }))) return;
+  await invoke("sessions_clear").catch(fail);
+  await loadSessions();
 }
 
 /* ---------- Live meters ---------- */
@@ -849,7 +1008,7 @@ function renderGames() {
   for (const x of g.games) {
     const li = el("li");
     const main = el("div", "main");
-    main.append(el("div", "title", x.name), el("div", "line", `${x.launcher} · ${x.path}`));
+    main.append(el("div", "title", x.name), el("div", "line", `${x.launcher === "own" ? s.gameOwn : x.launcher} · ${x.path}`));
     main.title = x.path;
     li.append(main);
     if (x.drive) li.append(el("span", x.drive === "HDD" ? "tag warn" : "tag", x.drive === "HDD" ? s.hddTag : x.drive));
@@ -867,9 +1026,44 @@ function renderGames() {
       btn.addEventListener("click", () => setGameGpu(x));
       li.append(btn);
     }
+    if (x.launcher === "own") {
+      const btn = el("button", "secondary small", s.gameForget);
+      btn.addEventListener("click", async () => {
+        await invoke("game_forget", { id: x.id }).catch(fail);
+        await loadGames();
+      });
+      li.append(btn);
+    }
     list.append(li);
   }
   if (!g.games.length) list.append(el("li", "empty", s.gamesEmpty));
+}
+
+// A game no launcher knows about: the user picks its running program.
+async function addGame() {
+  const s = S();
+  const found = await invoke("game_candidates").catch(() => []);
+  if (!found.length) return toast(s.gameAddNone, true);
+  const ul = el("ul");
+  for (const [path, name] of found) {
+    const row = stepRow(path, name, path, "", false);
+    const box = row.querySelector("input");
+    box.type = "radio";
+    box.name = "game";
+    ul.append(row);
+  }
+  const body = el("div");
+  body.append(el("p", "sub", s.gameAddIntro), ul);
+  if (!(await ask({ title: s.gameAddTitle, body, note: s.gameAddNote, ok: s.gameAddOk }))) return;
+  const picked = ul.querySelector("input:checked");
+  if (!picked) return;
+  try {
+    await invoke("game_add", { path: picked.value, lang });
+    toast(s.gameAdded(found.find((f) => f[0] === picked.value)[1]));
+  } catch (e) {
+    fail(e);
+  }
+  await loadGames();
 }
 
 function renderGamesDot() {
@@ -908,7 +1102,7 @@ function showTab(group, tab) {
   tabs[group] = tab;
   for (const b of document.querySelectorAll(`[data-tabs="${group}"] .seg-btn`)) b.classList.toggle("active", b.dataset.tab === tab);
   for (const p of document.querySelectorAll(`[data-panel^="${group}:"]`)) p.hidden = p.dataset.panel !== `${group}:${tab}`;
-  if (group === "games") $("games-scan").hidden = tab !== "library";
+  if (group === "games" && tab === "after") loadSessions();
   if (group === "games" && tab === "perf") loadDriverWatch();
   if (group === "games" && tab === "upgrade") loadUpgrade();
   if (group === "health") {
@@ -973,7 +1167,7 @@ function renderPerf() {
   const m = state.perf[state.perf.length - 1];
   $("perf-body").hidden = !m;
   $("perf-detail").hidden = !m;
-  setDot("tab-perf", "");
+  $("perf-list-btn").hidden = state.perf.length < 2;
   if (!m) return;
   const f = m.fps;
   const th = m.throttle;
@@ -999,9 +1193,10 @@ function renderPerf() {
   ledList("perf-advice", advice);
 
   // Honest before/after: the previous measurement of the same game, and what changed in between.
-  const prev = [...state.perf].slice(0, -1).reverse().find((x) => x.game === m.game && x.fps);
+  const prev = [...state.perf].slice(0, -1).reverse().find((x) => x.game === m.game && x.fps && !x.unfocused);
   let text = "";
-  if (f && prev) {
+  if (m.unfocused) text = s.perfNoCompare;
+  else if (f && prev) {
     const diff = (100 * (f.low1_fps - prev.fps.low1_fps)) / prev.fps.low1_fps;
     const changed = differences(prev, m);
     text = s.perfVsPrev(fmt0(prev.fps.avg_fps), fmt0(prev.fps.low1_fps), fmt0(f.avg_fps), fmt0(f.low1_fps), Math.round(diff));
@@ -1019,12 +1214,22 @@ async function measurePerf() {
   if (!(await ask({ title: s.perfAskTitle, body: el("p", null, s.perfAskBody), note: s.perfAskNote, ok: s.perfAskOk }))) return;
   const btn = $("perf-btn");
   btn.disabled = true;
-  let left = 30;
-  btn.textContent = s.perfRunning(left);
-  const timer = setInterval(() => {
-    left = Math.max(0, left - 1);
-    btn.textContent = S().perfRunning(left);
-  }, 1000);
+  btn.textContent = s.perfAdmin;
+  // The backend says when each part starts, because the admin prompt can take any time.
+  let timer;
+  const count = (left, text, then) => {
+    clearInterval(timer);
+    btn.textContent = text(left);
+    timer = setInterval(() => {
+      left -= 1;
+      if (left <= 0) clearInterval(timer);
+      btn.textContent = left > 0 ? text(left) : then;
+    }, 1000);
+  };
+  const stop = await window.__TAURI__.event.listen("perf-phase", (e) => {
+    if (e.payload > 0) count(e.payload, S().perfReady, S().perfRunning(30));
+    else count(30, S().perfRunning, S().perfSaving);
+  });
   try {
     const m = await invoke("perf_measure", { lang });
     state.perf = [...state.perf, m];
@@ -1033,10 +1238,42 @@ async function measurePerf() {
   } catch (e) {
     fail(e);
   } finally {
+    stop();
     clearInterval(timer);
     btn.disabled = false;
     btn.textContent = S().perfRun;
   }
+}
+
+async function showPerfList() {
+  const s = S();
+  const table = el("table");
+  const head = el("tr");
+  for (const h of [s.perfWhen, "FPS", "1% low", s.perfStutter, s.perfBoost]) head.append(el("th", null, h));
+  const games = [...new Set([...state.perf].reverse().map((m) => m.game))];
+  for (const g of games) {
+    const name = el("tr");
+    const cell = el("td", "group", g);
+    cell.colSpan = 5;
+    name.append(cell);
+    table.append(name);
+    for (const m of state.perf.filter((x) => x.game === g).reverse()) {
+      const tr = el("tr");
+      const when = new Date(m.at * 1000).toLocaleString(lang, { dateStyle: "short", timeStyle: "short" });
+      const f = m.fps;
+      tr.append(
+        el("td", null, m.unfocused ? `${when} (${s.perfUnfocused})` : when),
+        el("td", null, f ? fmt0(f.avg_fps) : "—"),
+        el("td", null, f ? fmt0(f.low1_fps) : "—"),
+        el("td", null, f ? fmt0(f.stutters) : "—"),
+        el("td", null, m.boost ? s.yes : s.no),
+      );
+      table.append(tr);
+    }
+  }
+  table.prepend(head);
+  table.className = "list";
+  await ask({ title: s.perfListTitle, body: table, note: s.perfListNote, ok: s.close, info: true });
 }
 
 /* ---------- Driver watch ---------- */
@@ -1057,7 +1294,7 @@ function renderDriverWatch() {
   const changed = w && (w.driver_changed || w.os_changed);
   bar.hidden = !changed;
   setDot("tab-perf", changed ? "warn" : "");
-  if (state.games) renderGamesDot();
+  renderGamesDot();
   if (!changed) return;
   const parts = [];
   if (w.driver_changed) parts.push(s.watchDriver(w.last_driver, w.driver));
@@ -1418,21 +1655,53 @@ function changeRow(c) {
 async function loadChanges() {
   const s = S();
   let changes = [];
+  let unread = false;
   try {
-    changes = await invoke("list_changes");
+    changes = await invoke("list_changes", { lang });
   } catch (e) {
+    unread = true;
     fail(e);
   }
+  const health = await invoke("changes_health").catch(() => null);
+  renderChangesNotice(health);
   const newest = [...changes].reverse();
   $("nav-history").textContent = changes.length || "";
   setDot("history", changes.length ? "info" : "");
   $("undo-all").disabled = changes.length === 0;
   const list = $("changes-list");
   list.replaceChildren(...newest.map(changeRow));
-  if (!changes.length) list.append(el("li", "empty", s.changesEmpty));
+  if (!changes.length) list.append(el("li", "empty", health?.broken ? s.broken : unread ? s.changesUnread : s.changesEmpty));
   // The main page shows the same list, like before, whenever there is anything to undo.
   $("home-changes").hidden = changes.length === 0;
   $("home-changes-list").replaceChildren(...newest.map(changeRow));
+}
+
+// The list itself was damaged: say what happened, and offer the way out.
+function renderChangesNotice(health) {
+  const s = S();
+  for (const bar of document.querySelectorAll(".changes-notice")) {
+    bar.replaceChildren();
+    if (health?.broken) {
+      const btn = el("button", "small", s.brokenGo);
+      btn.addEventListener("click", startNewList);
+      bar.append(el("span", null, s.broken), btn);
+    } else if (health?.recovered_at != null) {
+      const btn = el("button", "small secondary", s.recoveredOk);
+      btn.addEventListener("click", async () => {
+        await invoke("changes_notice_seen").catch(fail);
+        await loadChanges();
+      });
+      bar.append(el("span", null, s.recovered(health.recovered_at ? new Date(health.recovered_at * 1000).toLocaleString(lang) : "")), btn);
+    }
+    bar.hidden = !bar.children.length;
+  }
+}
+
+async function startNewList() {
+  const s = S();
+  if (!(await ask({ title: s.brokenAsk, note: s.brokenNote, ok: s.brokenOk, danger: true }))) return;
+  await invoke("changes_start_over").catch(fail);
+  await Promise.all([loadChanges(), refreshBoost()]);
 }
 
 async function undo(fn) {
@@ -1469,6 +1738,7 @@ function renderSettings() {
   $("auto-edit").hidden = !auto.on;
   $("run-switch").checked = autorun;
   $("upd-auto").checked = check_updates;
+  renderSessions();
   setDot("settings", state.update?.newer || auto.errors.length ? "warn" : auto.on ? "ok" : "");
   renderUpdate();
 }
@@ -1592,8 +1862,10 @@ function loadAll() {
   if (state.programs !== null) loadPrograms();
   if (state.games !== null) loadGames();
   if (state.crashes !== null) loadCrashes();
-  if (state.cooling !== null) loadCooling();
-  if (state.watch !== null) loadDriverWatch();
+  // Loaded at once, so a changed driver or a due cooling test shows without opening the tab.
+  loadCooling();
+  loadDriverWatch();
+  loadSessions();
   if (state.upgrade !== null) loadUpgrade();
 }
 
@@ -1654,6 +1926,9 @@ async function init() {
   $("load-btn").addEventListener("click", runLoadTest);
   $("report-btn").addEventListener("click", showReport);
   $("games-scan").addEventListener("click", loadGames);
+  $("games-add").addEventListener("click", addGame);
+  $("after-clear").addEventListener("click", clearSessions);
+  $("perf-list-btn").addEventListener("click", showPerfList);
   $("perf-btn").addEventListener("click", measurePerf);
   $("crashes-scan").addEventListener("click", loadCrashes);
   $("server-btn").addEventListener("click", runServerTest);
@@ -1682,7 +1957,7 @@ async function init() {
     // A full check would compete with the game that has just started; it runs
     // when the game closes.
     const playing = !!state.settings?.auto.game;
-    await Promise.all([refreshBoost(), loadChanges(), playing ? null : loadChecks()]);
+    await Promise.all([refreshBoost(), loadChanges(), loadSessions(), playing ? null : loadChecks()]);
   };
   const { listen } = window.__TAURI__.event;
   await listen("auto-changed", () => (state.hidden ? (stale = true) : refreshAuto()));

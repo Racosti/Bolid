@@ -309,6 +309,7 @@ pub(crate) fn on_auto(approved: &[String]) -> Vec<String> {
 
 #[cfg(windows)]
 fn close_apps(browsers: bool) -> Result<(), String> {
+    super::ready()?;
     let (others, found_browsers) = closable();
     let apps = if browsers { found_browsers } else { others };
     if apps.is_empty() {

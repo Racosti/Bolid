@@ -19,7 +19,7 @@ pub struct RawEvent {
     pub p: Vec<String>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     /// A game closed with an error or stopped responding.
@@ -40,6 +40,9 @@ pub struct Crash {
     pub kind: Kind,
     pub title: String,
     pub detail: String,
+    /// The game's exe in lower case; empty when the whole PC was affected.
+    #[serde(skip)]
+    pub exe: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -88,6 +91,7 @@ fn file_name(p: &str) -> String {
 pub fn classify(e: &RawEvent) -> Option<Crash> {
     let src = e.src.to_lowercase();
     let p = |i: usize| e.p.get(i).map(String::as_str).unwrap_or("");
+    let mut crashed = String::new();
     let (kind, title, detail) = match (src.as_str(), e.id) {
         ("application error", 1000) | ("application hang", 1002) => {
             // Field 10 (newer Windows) is the full path; field 0 is the exe name.
@@ -96,6 +100,7 @@ pub fn classify(e: &RawEvent) -> Option<Crash> {
                 return None;
             }
             let exe = if p(0).is_empty() { file_name(&path) } else { p(0).to_string() };
+            crashed = exe.to_lowercase();
             if e.id == 1002 {
                 (Kind::GameCrash, t(format!("Gra przestała odpowiadać: {exe}"), format!("Game stopped responding: {exe}")), path)
             } else {
@@ -152,7 +157,7 @@ pub fn classify(e: &RawEvent) -> Option<Crash> {
         }
         _ => return None,
     };
-    Some(Crash { time: e.t, kind, title, detail })
+    Some(Crash { time: e.t, kind, title, detail, exe: crashed })
 }
 
 /// Conclusions across all events.
@@ -215,14 +220,36 @@ pub fn build(raw: &[RawEvent]) -> Report {
     Report { days: DAYS, events, hints }
 }
 
-#[cfg(windows)]
 pub fn scan() -> Result<Report, String> {
+    crate::checks::game_priority::refresh_known(false);
+    read_log(crate::fixes::now().saturating_sub(DAYS as u64 * 86_400)).map(|raw| build(&raw))
+}
+
+/// What went wrong while a game was running: its own crash, or trouble with the
+/// driver or the whole PC. Corrected hardware errors don't stop a game, so they
+/// stay on the PC health page.
+pub fn during(events: &[RawEvent], exe: &str, from: u64, to: u64) -> Option<Crash> {
+    let inside = |c: &Crash| c.time >= from as i64 && c.time <= to as i64;
+    let mine = |c: &Crash| match c.kind {
+        Kind::GameCrash => c.exe == exe,
+        Kind::Hardware => false,
+        _ => true,
+    };
+    // The game's own crash says more about it than the rest; then whatever came first.
+    let mut found: Vec<Crash> = events.iter().filter_map(classify).filter(|c| inside(c) && mine(c)).collect();
+    found.sort_by_key(|c| (c.kind != Kind::GameCrash, c.time));
+    found.into_iter().next()
+}
+
+/// Events since a moment (Unix time).
+#[cfg(windows)]
+pub fn read_log(since: u64) -> Result<Vec<RawEvent>, String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // Get-WinEvent with fixed filters; event data is turned into plain strings.
     let script = format!(
         r#"[Console]::OutputEncoding=[Text.Encoding]::UTF8
-$since=(Get-Date).AddDays(-{DAYS})
+$since=[DateTimeOffset]::FromUnixTimeSeconds({since}).LocalDateTime
 $e=@()
 foreach($q in @(@('System','Microsoft-Windows-Kernel-Power',@(41)),@('System','Microsoft-Windows-WER-SystemErrorReporting',@(1001)),@('System','Display',@(4101)),@('System','nvlddmkm',@(13,153)),@('System','amdkmdag',@(4101)),@('System','Microsoft-Windows-WHEA-Logger',@(1,17,18,19,46,47)),@('Application','Application Error',@(1000)),@('Application','Application Hang',@(1002)))){{
 $e+=Get-WinEvent -FilterHashtable @{{LogName=$q[0];ProviderName=$q[1];Id=$q[2];StartTime=$since}} -MaxEvents 200 -ErrorAction SilentlyContinue
@@ -237,15 +264,16 @@ ConvertTo-Json -InputObject $o -Compress -Depth 3"#
         .map_err(|e| t(format!("Nie udało się odczytać dziennika: {e}"), format!("Could not read the event log: {e}")))?;
     let text = String::from_utf8_lossy(&out.stdout);
     let text = text.trim().trim_start_matches('\u{feff}');
-    if text.is_empty() {
-        return Ok(build(&[]));
+    // No events is "[]". Nothing at all means PowerShell was blocked or failed,
+    // which must not look like "no crashes".
+    if text.is_empty() || !out.status.success() {
+        return Err(t("Windows nie pozwolił odczytać dziennika zdarzeń.", "Windows did not allow reading the event log."));
     }
-    let raw: Vec<RawEvent> = serde_json::from_str(text).map_err(|e| t(format!("Nieczytelny dziennik: {e}"), format!("Unreadable event log: {e}")))?;
-    Ok(build(&raw))
+    serde_json::from_str(text).map_err(|e| t(format!("Nieczytelny dziennik: {e}"), format!("Unreadable event log: {e}")))
 }
 
 #[cfg(not(windows))]
-pub fn scan() -> Result<Report, String> {
+pub fn read_log(_: u64) -> Result<Vec<RawEvent>, String> {
     Err(t("To działa tylko w Windows.", "This only works on Windows."))
 }
 
@@ -281,6 +309,22 @@ mod tests {
         assert_eq!(classify(&ev(19, "Microsoft-Windows-WHEA-Logger", &[])).unwrap().kind, Kind::Hardware);
         // Same id from another source is ignored.
         assert!(classify(&ev(1, "Microsoft-Windows-Kernel-General", &[])).is_none());
+    }
+
+    #[test]
+    fn crash_during_a_game_is_about_that_game() {
+        crate::i18n::set_language("en");
+        let at = |t: i64, mut e: RawEvent| {
+            e.t = t;
+            e
+        };
+        let crash = |exe: &str| ev(1002, "Application Hang", &[exe, &format!(r"D:\steamapps\common\X\{exe}")]);
+        let log = [at(50, crash("a.exe")), at(150, crash("b.exe")), at(160, ev(19, "Microsoft-Windows-WHEA-Logger", &[]))];
+        assert!(during(&log, "a.exe", 100, 200).is_none(), "too early, another game, a corrected error");
+        assert_eq!(during(&log, "b.exe", 100, 200).unwrap().kind, Kind::GameCrash);
+        let log = [at(150, crash("a.exe")), at(170, ev(4101, "Display", &[]))];
+        assert_eq!(during(&log, "a.exe", 100, 200).unwrap().kind, Kind::GameCrash);
+        assert_eq!(during(&log, "c.exe", 100, 200).unwrap().kind, Kind::GpuReset);
     }
 
     #[test]

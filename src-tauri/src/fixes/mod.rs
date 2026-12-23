@@ -1,6 +1,7 @@
 //! Fixes: every change Bolid makes is
 //! 1. shown to the user first (`FixPreview`),
-//! 2. recorded with the previous value before anything is written (`Change`),
+//! 2. recorded with the previous value (`Change`), and undone at once if that
+//!    record can't be saved,
 //! 3. revertable one by one or all at once.
 //!
 //! Per-user settings by default. The few fixes that need admin rights (marked
@@ -16,8 +17,8 @@ mod store;
 #[cfg(windows)]
 mod windows;
 
-pub use store::Change;
-pub(crate) use store::now;
+pub use store::{Change, Health};
+pub(crate) use store::{now, set_aside, write_file};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct FixPreview {
@@ -214,7 +215,7 @@ pub fn apply_many(ids: &[String]) -> (Vec<String>, Vec<String>) {
     let mut errors = vec![];
     // Two cards may offer the same step (closing background apps); do it once.
     let mut closed_apps = false;
-    for id in ids {
+    for id in display_last(ids) {
         let Some(r) = results.iter().find(|r| r.id == id.as_str()) else { continue };
         if matches!(r.id, "background_apps" | "ram_usage") {
             if closed_apps {
@@ -230,10 +231,19 @@ pub fn apply_many(ids: &[String]) -> (Vec<String>, Vec<String>) {
     (done, errors)
 }
 
+/// The refresh rate goes last: it waits only 15 s for "keep it?", and that
+/// question can't appear before every other fix is done.
+fn display_last(ids: &[String]) -> Vec<&String> {
+    let (display, mut order): (Vec<_>, Vec<_>) = ids.iter().partition(|id| *id == "display");
+    order.extend(display);
+    order
+}
+
 /// Apply the fix for a fresh check result. `boost` marks changes made by game optimization.
 pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change, String> {
     let check_id = current.id;
     prune_finished();
+    ready()?;
     if is_applied(check_id) {
         return Err(already_applied());
     }
@@ -259,6 +269,12 @@ pub(crate) fn apply_result(current: &CheckResult, boost: bool) -> Result<Change,
         display_guard::start();
     }
     Ok(change)
+}
+
+/// Can a change be recorded? Asked before anything is touched, so a damaged
+/// list never leads to a change that has to be taken back at once.
+pub(crate) fn ready() -> Result<(), String> {
+    store::load().map(|_| ())
 }
 
 fn already_applied() -> String {
@@ -358,6 +374,83 @@ pub(crate) fn prune_finished() {
     });
 }
 
+/// Is a setting really back after an undo?
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    /// Read back: the value is the one from before.
+    Back,
+    /// The user changed it during the game, so it was left alone.
+    Left,
+    /// The user undid it by hand.
+    ByHand,
+    /// It ended together with the game (its priority).
+    Ended,
+    /// An app that did not start again: the user can open it.
+    Closed,
+    /// Still changed and still on the list of changes.
+    Failed,
+    /// Off the list, but reading it back gave something else.
+    Unsure,
+}
+
+/// The outcome of a whole change: its worst step.
+fn worst(steps: &[Outcome]) -> Outcome {
+    use Outcome::*;
+    [Failed, Unsure, Closed, Left, ByHand, Back, Ended].into_iter().find(|o| steps.contains(o)).unwrap_or(Back)
+}
+
+/// Read back what an undo should have restored.
+pub(crate) fn outcome(c: &Change) -> Outcome {
+    // Without a readable list nobody knows that it was undone.
+    if ready().is_err() || is_applied(&c.check_id) {
+        return Outcome::Failed;
+    }
+    worst(&outcomes(&c.undo))
+}
+
+/// Apps closed by this change that are not running again (exe names).
+pub(crate) fn not_restarted(c: &Change) -> Vec<String> {
+    c.undo
+        .iter()
+        .filter(|u| outcomes(std::slice::from_ref(u)) == [Outcome::Closed])
+        .filter_map(|u| match u {
+            Undo::Relaunch { exe, .. } => exe.rsplit(['\\', '/']).next().map(String::from),
+            _ => None,
+        })
+        .collect()
+}
+
+#[cfg(windows)]
+fn outcomes(undo: &[Undo]) -> Vec<Outcome> {
+    windows::outcomes(undo)
+}
+
+#[cfg(not(windows))]
+fn outcomes(undo: &[Undo]) -> Vec<Outcome> {
+    undo.iter().map(|_| Outcome::Unsure).collect()
+}
+
+/// Changes made by game optimization that are still in place.
+pub(crate) fn boost_changes() -> Vec<Change> {
+    store::load().unwrap_or_default().into_iter().filter(|c| c.boost).collect()
+}
+
+/// Is the list of changes itself healthy?
+pub fn health() -> Health {
+    // Repairs a damaged list from its copy, so the answer is up to date.
+    prune_finished();
+    store::health()
+}
+
+pub fn notice_seen() {
+    store::notice_seen()
+}
+
+pub fn start_over() -> Result<(), String> {
+    store::start_over()
+}
+
 fn finished(u: &Undo) -> bool {
     match u {
         #[cfg(windows)]
@@ -418,6 +511,7 @@ pub(crate) fn apply_reg_change(
     name: &str,
     value: RegVal,
 ) -> Result<Change, String> {
+    ready()?;
     if is_applied(id) {
         return Err(already_applied());
     }
@@ -459,4 +553,23 @@ fn revert_platform(_: &[Undo]) -> Result<(), String> {
         "Cofanie działa tylko w Windows.",
         "Undo only works on Windows.",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refresh_rate_is_applied_last() {
+        let ids = ["display", "game_mode", "network"].map(String::from);
+        assert_eq!(display_last(&ids), ["game_mode", "network", "display"]);
+    }
+
+    #[test]
+    fn one_bad_step_decides() {
+        use Outcome::*;
+        assert_eq!(worst(&[Back, Closed]), Closed);
+        assert_eq!(worst(&[Back, Unsure, Ended]), Unsure);
+        assert_eq!(worst(&[Ended]), Ended);
+    }
 }

@@ -59,6 +59,7 @@
           </div>
         </header>
         <p class="notice" data-i18n-html="notice"></p>
+        <div class="banner leftover changes-notice" role="status" hidden></div>
         <div class="card post">
           <div class="label" data-i18n="postLabel"></div>
           <div class="trace" id="trace"></div>
@@ -69,6 +70,7 @@
             <div class="tool-body">
               <h2 id="boost-title" data-i18n="boostTitle"></h2>
               <p class="sub small" id="boost-status"></p>
+              <div class="last-game" id="last-game" hidden></div>
               <button id="boost-btn" class="small"></button>
             </div>
           </div>
@@ -136,10 +138,10 @@
         <header class="page-head">
           <div><h1 data-i18n="navGames"></h1><p class="sub" id="games-summary"></p></div>
           <div class="head-actions">
-            <button id="games-scan" class="secondary" data-i18n="scanAgain"></button>
             <div class="seg" role="tablist" data-tabs="games">
               <button class="seg-btn active" data-tab="library" data-i18n="tabLibrary"></button>
               <button class="seg-btn" data-tab="perf"><span data-i18n="tabPerf"></span><i class="dot tab-dot" id="dot-tab-perf"></i></button>
+              <button class="seg-btn" data-tab="after"><span data-i18n="tabAfter"></span><i class="dot tab-dot" id="dot-tab-after"></i></button>
               <button class="seg-btn" data-tab="server" data-i18n="tabServer"></button>
               <button class="seg-btn" data-tab="upgrade" data-i18n="tabUpgrade"></button>
             </div>
@@ -148,7 +150,11 @@
 
         <div class="tab" data-panel="games:library">
           <ul class="rows scroll" id="games-list"></ul>
-          <footer class="page-foot"><span data-i18n="gamesFoot"></span></footer>
+          <footer class="page-foot">
+            <span class="foot-text" data-i18n="gamesFoot"></span>
+            <button id="games-add" class="secondary small" data-i18n="gameAdd"></button>
+            <button id="games-scan" class="secondary small" data-i18n="scanAgain"></button>
+          </footer>
         </div>
 
         <div class="tab" data-panel="games:perf" hidden>
@@ -156,7 +162,10 @@
           <div class="card perf" id="perf-card">
             <div class="card-title">
               <div><h2 data-i18n="perfTitle"></h2><p class="sub small" data-i18n="perfHint"></p></div>
-              <button id="perf-btn" data-i18n="perfRun"></button>
+              <div class="btn-row">
+                <button id="perf-list-btn" class="secondary" data-i18n="perfList" hidden></button>
+                <button id="perf-btn" data-i18n="perfRun"></button>
+              </div>
             </div>
             <div class="perf-body" id="perf-body" hidden>
               <div class="readouts" id="perf-readouts"></div>
@@ -174,6 +183,14 @@
               <ul class="leds" id="perf-advice"></ul>
             </div>
           </div>
+        </div>
+
+        <div class="tab" data-panel="games:after" hidden>
+          <ul class="rows scroll" id="after-list"></ul>
+          <footer class="page-foot">
+            <span data-i18n="afterFoot"></span>
+            <button class="link" id="after-clear" data-i18n="afterClear" hidden></button>
+          </footer>
         </div>
 
         <div class="tab" data-panel="games:server" hidden>
@@ -323,6 +340,7 @@
           <div><h1 data-i18n="changesTitle"></h1><p class="sub" data-i18n="changesSub"></p></div>
           <button id="undo-all" class="secondary" data-i18n="undoAll"></button>
         </header>
+        <div class="banner leftover changes-notice" role="status" hidden></div>
         <ul class="rows scroll" id="changes-list"></ul>
       </section>
 

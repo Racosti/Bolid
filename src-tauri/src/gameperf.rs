@@ -15,6 +15,8 @@ use crate::i18n::t;
 use serde::{Deserialize, Serialize};
 
 pub const SECONDS: u64 = 30;
+/// Time to get back into the game after the admin prompt.
+pub const GET_READY: u64 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct FpsStats {
@@ -82,6 +84,10 @@ pub struct Measurement {
     /// Laptop: plugged in, yet the battery drained under load. None = can't say.
     #[serde(default)]
     pub weak_charger: Option<bool>,
+    /// The game was not in front for a noticeable part of the measurement, so
+    /// the numbers are shown but never compared.
+    #[serde(default)]
+    pub unfocused: bool,
 }
 
 /* ---------- Pure parts (tested) ---------- */
@@ -556,11 +562,33 @@ pub fn history() -> Vec<Measurement> {
         .unwrap_or_default()
 }
 
+/// Keep the last 10 measurements of each game, so measuring one game often
+/// doesn't push the others out, and at most 200 in total.
+fn trim(all: &mut Vec<Measurement>) {
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut kept: Vec<Measurement> = vec![];
+    for m in all.drain(..).rev() {
+        let n = seen.entry(m.game.to_lowercase()).or_default();
+        *n += 1;
+        if *n <= 10 && kept.len() < 200 {
+            kept.push(m);
+        }
+    }
+    kept.reverse();
+    *all = kept;
+}
+
+/// Was the game out of focus long enough to spoil the numbers? Known only
+/// where Windows could say which window is in front.
+fn lost_focus(focus: &[bool]) -> bool {
+    let away = focus.iter().filter(|f| !**f).count();
+    away * 10 > focus.len()
+}
+
 fn save(m: &Measurement) {
     let mut all = history();
     all.push(m.clone());
-    let skip = all.len().saturating_sub(30);
-    let all: Vec<_> = all.into_iter().skip(skip).collect();
+    trim(&mut all);
     let f = file();
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);
@@ -571,7 +599,9 @@ fn save(m: &Measurement) {
 }
 
 /// Measure the running game for `SECONDS`. `presentmon`: path of the bundled exe.
-pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, String> {
+/// `phase` is told how many seconds are left to get ready (after the admin
+/// prompt), then 0 when recording starts.
+pub fn measure(presentmon: Option<std::path::PathBuf>, phase: impl Fn(u64)) -> Result<Measurement, String> {
     let (pid, exe, _) = crate::checks::game_priority::running_game().ok_or_else(|| {
         t(
             "Nie widzę uruchomionej gry. Włącz grę (ze Steam, Epic, GOG, Xbox, EA, Ubisoft, Riot lub Battle.net), zagraj chwilę i wtedy kliknij pomiar.",
@@ -592,12 +622,32 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
     }
 
     let x3d = crate::cpuinfo::dual_ccd_x3d(&crate::cpuinfo::get().name);
+    // PresentMon waits the same time (`--delay`), so both start together.
+    phase(GET_READY);
+    std::thread::sleep(std::time::Duration::from_secs(GET_READY));
+    phase(0);
+    platform::beep(false);
     let run = platform::sample(SECONDS, pid, x3d);
+    platform::beep(true);
     if let Ok(handle) = started {
         platform::wait(handle, 40);
     }
     let (frames, latency_kind) = std::fs::read_to_string(&csv).map(|s| parse_frames(&s)).unwrap_or_default();
     let _ = std::fs::remove_file(&csv);
+    if !run.alive {
+        let _ = std::fs::remove_file(&csv);
+        return Err(t(
+            "Gra zamknęła się w trakcie pomiaru, więc niczego nie zapisałem.",
+            "The game closed during the measurement, so nothing was saved.",
+        ));
+    }
+    let unfocused = lost_focus(&run.focus);
+    if unfocused {
+        notes.push(t(
+            "Przez część pomiaru gra nie była na pierwszym planie, więc wynik jest niepewny i nie porównuję go z innymi. Zmierz jeszcze raz bez przełączania okien.",
+            "The game was not in front for part of the measurement, so the result is unreliable and is not compared with others. Measure again without switching windows.",
+        ));
+    }
     let ft: Vec<f64> = frames.iter().map(|f| f.ft).collect();
     let fps = fps_stats(&ft);
     if fps.is_none() && notes.is_empty() {
@@ -638,6 +688,7 @@ pub fn measure(presentmon: Option<std::path::PathBuf>) -> Result<Measurement, St
         bound: adv.bound,
         limits: memory_limits(&frames, &run.samples, run.vram_total),
         weak_charger,
+        unfocused,
     };
     save(&m);
     Ok(m)
@@ -654,6 +705,10 @@ pub struct Run {
     pub refresh_hz: Option<u32>,
     /// Laptop power, once a second (empty on a desktop PC).
     pub power: Vec<crate::battery::Reading>,
+    /// Was the game's window in front, twice a second.
+    pub focus: Vec<bool>,
+    /// Was the game still running at the end.
+    pub alive: bool,
 }
 
 /// Graphics driver now, for the driver watch.
@@ -755,8 +810,9 @@ mod platform {
     /// Start PresentMon for the game. Asks for admin rights (UAC) unless Bolid already has them.
     pub fn start_presentmon(pm: &Path, exe: &str, csv: &Path) -> Result<Proc, String> {
         let args = format!(
-            "--process_name \"{exe}\" --output_file \"{}\" --timed {} --terminate_after_timed --no_console_stats --stop_existing_session --session_name Bolid_PresentMon",
+            "--process_name \"{exe}\" --output_file \"{}\" --delay {} --timed {} --terminate_after_timed --no_console_stats --stop_existing_session --session_name Bolid_PresentMon",
             csv.display(),
+            super::GET_READY,
             super::SECONDS
         );
         match crate::shell::run_elevated(&pm.display().to_string(), &args) {
@@ -774,6 +830,15 @@ mod platform {
         unsafe {
             WaitForSingleObject(p.0, extra_secs * 1000);
             CloseHandle(p.0);
+        }
+    }
+
+    /// A short sound, because the player looks at the game: higher at the start,
+    /// lower at the end.
+    pub fn beep(end: bool) {
+        // SAFETY: plain call. It returns when the sound ends, so keep it short.
+        unsafe {
+            windows_sys::Win32::System::Diagnostics::Debug::Beep(if end { 440 } else { 880 }, 150);
         }
     }
 
@@ -867,8 +932,14 @@ mod platform {
                     None => nvidia = false,
                 }
             }
+            let front = crate::auto::foreground_pid();
+            // Some games show their window from a second copy of themselves.
+            let name = |pid| sys.as_ref().and_then(|s| s.process(Pid::from_u32(pid))).map(|p| p.name());
+            run.focus.extend(front.map(|p| p == game_pid || (name(p).is_some() && name(p) == name(game_pid))));
             run.samples.push(s);
         }
+        // Without process data there is no reason to call the result off.
+        run.alive = sys.as_ref().is_none_or(|s| s.process(Pid::from_u32(game_pid)).is_some());
         run
     }
 
@@ -933,6 +1004,7 @@ mod platform {
         Err(crate::i18n::t("To działa tylko w Windows.", "This only works on Windows."))
     }
     pub fn wait(_: Proc, _: u32) {}
+    pub fn beep(_: bool) {}
     pub fn sample(_: u64, _: u32, _: bool) -> Run {
         Run::default()
     }
@@ -970,6 +1042,16 @@ mod tests {
         let v1 = "Application,SwapChainAddress,MsBetweenPresents\ng.exe,0x1,8.3\n";
         assert_eq!(parse_presentmon(v1), vec![8.3]);
         assert!(parse_presentmon("").is_empty());
+    }
+
+    #[test]
+    fn focus_loss_is_noticed() {
+        assert!(!lost_focus(&[]));
+        let mut f = vec![true; 60];
+        f[..6].fill(false);
+        assert!(!lost_focus(&f), "3 s of 30 is fine");
+        f[..7].fill(false);
+        assert!(lost_focus(&f));
     }
 
     #[test]
@@ -1079,7 +1161,13 @@ mod tests {
             bound: None,
             limits: vec![],
             weak_charger: None,
+            unfocused: false,
         };
+        let mut many: Vec<_> = (0..40).map(|_| m("1")).collect();
+        many.insert(0, Measurement { game: "Other.exe".into(), ..m("1") });
+        many.push(Measurement { at: 9, ..m("1") });
+        trim(&mut many);
+        assert_eq!((many.len(), many[0].game.as_str(), many[10].at), (11, "Other.exe", 9), "one game doesn't push out another");
         let w = watch_from(Some("NVIDIA GeForce".into()), Some("621.47".into()), Some("26100.1".into()), &[m("617.42")]);
         assert!(w.driver_changed && !w.os_changed);
         assert_eq!(w.vendor, "nvidia");
