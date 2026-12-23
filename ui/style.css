@@ -450,3 +450,17 @@ dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur
 #up-games .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #up-games .tag { flex: none; }
 #page-settings .card-title .btn-row { flex: none; justify-content: flex-end; margin-top: 0; }
+
+/* After the game: one line in the optimization card, and the report dialog */
+.last-game { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-top: 1px solid var(--line); padding-top: 6px; }
+.tool .last-game p { flex: 1 1 100%; text-wrap: pretty; }
+.last-game p strong { color: var(--text); font-weight: 600; }
+.last-game .warn, #ask-body .step-detail.warn { color: var(--amber); }
+.rows .empty { flex-wrap: wrap; text-align: center; }
+.rows .empty > span { max-width: 62ch; text-wrap: pretty; }
+.rows > li > .led { flex: none; }
+#ask-body .step-head { font: 600 15px var(--cond); margin: 14px 0 6px; }
+#ask-body table.list th { width: auto; }
+#ask-body table.list td { font-weight: 400; font-variant-numeric: tabular-nums; }
+#ask-body table.list td.group { font-weight: 600; padding-top: 12px; }
+.foot-text { flex: 1; min-width: 240px; }

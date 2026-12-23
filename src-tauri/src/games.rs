@@ -23,6 +23,8 @@ pub struct Game {
     pub gpu_pref: Option<u32>,
     /// Bolid set the graphics preference and it can be undone in the history.
     pub changed: bool,
+    /// Added by hand: the exact program. Launchers only tell the folder.
+    pub exe: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -231,19 +233,65 @@ fn disk_kinds() -> Vec<(String, String)> {
 
 /* ---------- Listing ---------- */
 
+/// Launcher name of games the user added by hand (the page translates it).
+pub const OWN: &str = "own";
+
+fn own(g: &crate::settings::OwnGame) -> Game {
+    let folder = g.path.rsplit_once(['\\', '/']).map_or(g.path.as_str(), |(d, _)| d);
+    Game {
+        id: format!("{OWN}:{}", g.path.to_lowercase()),
+        name: g.name.clone(),
+        launcher: OWN,
+        path: folder.to_string(),
+        size: None,
+        drive: String::new(),
+        gpu_pref: None,
+        changed: false,
+        exe: Some(g.path.clone()),
+    }
+}
+
+/// Where Epic and GOG put their games: (folder, name). Reads only the
+/// launchers' lists, never the game folders, so no sleeping drive wakes up.
+/// Steam is not needed: all its libraries share one folder pattern.
+pub fn install_folders() -> Vec<(String, String)> {
+    platform::folders()
+}
+
+/// Count this running program as a game from now on.
+pub fn add(path: &str) -> Result<(), String> {
+    let candidates = crate::checks::game_priority::candidates();
+    let Some((path, exe)) = candidates.into_iter().find(|c| c.0.eq_ignore_ascii_case(path)) else {
+        return Err(t("Ten program już nie działa. Uruchom grę i spróbuj jeszcze raz.", "This program is no longer running. Start the game and try again."));
+    };
+    let name = exe.strip_suffix(".exe").unwrap_or(&exe).to_string();
+    crate::settings::update(|s| s.games.push(crate::settings::OwnGame { name, path }))?;
+    crate::checks::game_priority::refresh_known(true);
+    Ok(())
+}
+
+/// Take a game added by hand off the list. The program itself stays.
+pub fn forget(id: &str) -> Result<(), String> {
+    crate::settings::update(|s| s.games.retain(|g| own(g).id != id))?;
+    crate::checks::game_priority::refresh_known(true);
+    Ok(())
+}
+
 /// Installed games with the drive they are on. Cheap: reads launcher files only.
 pub fn list_basic() -> Vec<Game> {
     let disks = disk_kinds();
     let mut games = platform::find();
+    games.extend(crate::settings::get().games.into_iter().map(|g| own(&g)));
     for g in &mut games {
         g.drive = drive_kind(&g.path, &disks);
     }
     games.sort_by_key(|g| g.name.to_lowercase());
-    games.dedup_by(|a, b| a.path.eq_ignore_ascii_case(&b.path));
+    games.dedup_by(|a, b| a.path.eq_ignore_ascii_case(&b.path) && a.exe == b.exe);
     games
 }
 
 pub fn list() -> Games {
+    crate::checks::game_priority::refresh_known(true);
     let mut games = list_basic();
     let prefs = platform::gpu_prefs();
     for g in &mut games {
@@ -281,7 +329,7 @@ fn find_game(id: &str) -> Result<Game, String> {
 /// Which exe would get the setting, and what changes.
 pub fn gpu_preview(id: &str) -> Result<GpuPreview, String> {
     let g = find_game(id)?;
-    let exe = main_exe(Path::new(&g.path)).ok_or_else(|| {
+    let exe = g.exe.map(PathBuf::from).or_else(|| main_exe(Path::new(&g.path))).ok_or_else(|| {
         t(
             "Nie znalazłem pliku .exe tej gry. Ustaw kartę ręcznie w Ustawienia → System → Ekran → Grafika.",
             "Could not find this game's .exe. Set the GPU by hand in Settings → System → Display → Graphics.",
@@ -314,9 +362,12 @@ mod platform {
 
     pub fn find() -> Vec<Game> {
         let mut out = steam();
-        out.extend(epic());
-        out.extend(gog());
+        out.extend(epic().into_iter().chain(gog()).filter(|g| std::path::Path::new(&g.path).is_dir()));
         out
+    }
+
+    pub fn folders() -> Vec<(String, String)> {
+        epic().into_iter().chain(gog()).map(|g| (g.path, g.name)).collect()
     }
 
     fn steam() -> Vec<Game> {
@@ -362,6 +413,7 @@ mod platform {
                     drive: String::new(),
                     gpu_pref: None,
                     changed: false,
+                    exe: None,
                 });
             }
         }
@@ -392,9 +444,6 @@ mod platform {
             if !cats.is_empty() && !cats.iter().any(|c| c == "games") {
                 continue;
             }
-            if !std::path::Path::new(&path).is_dir() {
-                continue;
-            }
             out.push(Game {
                 id: format!("epic:{app}"),
                 name,
@@ -404,6 +453,7 @@ mod platform {
                 drive: String::new(),
                 gpu_pref: None,
                 changed: false,
+                exe: None,
             });
         }
         out
@@ -419,9 +469,6 @@ mod platform {
             let (Ok(name), Ok(path)) = (k.get_value::<String, _>("gameName"), k.get_value::<String, _>("path")) else {
                 continue;
             };
-            if !std::path::Path::new(&path).is_dir() {
-                continue;
-            }
             out.push(Game {
                 id: format!("gog:{id}"),
                 name,
@@ -431,6 +478,7 @@ mod platform {
                 drive: String::new(),
                 gpu_pref: None,
                 changed: false,
+                exe: None,
             });
         }
         out
@@ -487,6 +535,9 @@ mod platform {
 mod platform {
     use super::{Game, GpuPreview};
     pub fn find() -> Vec<Game> {
+        vec![]
+    }
+    pub fn folders() -> Vec<(String, String)> {
         vec![]
     }
     pub fn gpu_prefs() -> Vec<(String, String)> {

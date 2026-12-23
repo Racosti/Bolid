@@ -34,7 +34,9 @@ What Bolid deliberately doesn't do: "registry cleaning" (it doesn't speed anythi
 ## Games and diagnostics (0.5 and 0.6)
 
 - **Games**: your Steam, Epic and GOG games with the drive they're on (games on an HDD are flagged). On PCs with two GPUs (e.g. laptops), "Strong GPU…" sets the high-performance GPU for a game, the same as Settings → System → Display → Graphics. It shows which .exe will change, saves the previous setting and can be undone.
-- **Game smoothness measurement**: 30 seconds of measuring the running game: average FPS, 1% low, longest frame and stutters (Intel PresentMon, open source, bundled with the installer; Windows asks for admin approval because only admins can read frame data). It also checks whether the CPU is throttling (Windows counter) and whether an NVIDIA card is slowing down from heat, and points at the likely cause of each hitch. Measure once without and once with Game optimization, and Bolid honestly shows the difference, including when there is none.
+- **Add a game** (since 1.1): games installed by Epic or GOG in any folder are recognized, and for anything else (an emulator, a game without a launcher) you start it and pick it from the list.
+- **After the game** (since 1.1, with automatic mode on): how long you played, the highest graphics card temperature (NVIDIA), whether its memory ran full, whether Windows logged a crash, and every setting Bolid changed with a check that it really went back. If something did not, there is a "Try again" button. Kept only on your PC.
+- **Game smoothness measurement**: you get 10 seconds to return to the game, a sound marks the start and the end, then 30 seconds of measuring the running game: average FPS, 1% low, longest frame and stutters (Intel PresentMon, open source, bundled with the installer; Windows asks for admin approval because only admins can read frame data). It also checks whether the CPU is throttling (Windows counter) and whether an NVIDIA card is slowing down from heat, and points at the likely cause of each hitch. Measure once without and once with Game optimization, and Bolid honestly shows the difference, including when there is none.
 - **Game server**: finds the server of the running game, traces the route and pings your router, your provider and the server for 60 seconds, so you can see where the lag comes from.
 - **What to upgrade** (since 1.0): after you measure three different games, Bolid says which part holds this PC back most often, cheapest things first (cooling, RAM, then graphics card or processor). Only your own measurements, no shop links, no promised FPS.
 - **PC health**: game crashes, blue screens, sudden shutdowns, GPU driver resets and hardware errors (WHEA) from the last 30 days, read from the Windows logs with a plain explanation of the most common cause. Read-only. Plus a cooling test that compares CPU performance under load with your first run.
@@ -82,7 +84,7 @@ The full list of ideas, split into what works and what is a myth: [docs/FUNKCJE.
 ## Why you can trust it
 
 - **It shows first, then asks.** Every change is visible before it is applied.
-- **Everything can be undone.** Previous values are saved, and one button restores the state from before the changes.
+- **Everything can be undone.** Previous values are saved (with a second copy in case the file gets damaged), and one button restores the state from before the changes.
 - **It sends no data.** No telemetry and no account. Network traffic happens only when you click a network test or check for updates. The update check can also run each time Bolid starts, but only if you switch that on in Settings; it is a plain request to GitHub with no data about you or your PC.
 - **No kernel drivers and no BIOS tweaking.**
 - **No "+200 FPS" promises.** Every setting comes with an honest description of what it really gives.
@@ -94,7 +96,7 @@ The full list of ideas, split into what works and what is a myth: [docs/FUNKCJE.
 2. Run the downloaded file.
 3. Windows may show "Windows protected your PC" because the installer doesn't have a paid signature yet. Click **More info → Run anyway**.
 
-The `.msi` file is the same app, handy for admins. A new installer appears in Releases automatically after every change on the `main` branch (or manually: **Actions → Release → Run workflow**).
+The `.msi` file is the same app, handy for admins. A new installer appears in Releases automatically when the version number on the `main` branch changes; a published one is never replaced by itself.
 
 ## For developers
 

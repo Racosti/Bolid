@@ -17,6 +17,7 @@ mod leftovers;
 mod nettest;
 mod pdh;
 mod programs;
+mod sessions;
 mod settings;
 mod shell;
 mod specs;
@@ -93,8 +94,61 @@ async fn revert_all(lang: String) -> Result<(), String> {
 
 /// Everything Bolid has changed and not yet undone.
 #[tauri::command]
-async fn list_changes() -> Result<Vec<Change>, String> {
+async fn list_changes(lang: String) -> Result<Vec<Change>, String> {
+    i18n::set_language(&lang);
     fixes::list()
+}
+
+/// Was the list of changes damaged, and was it restored?
+#[tauri::command]
+async fn changes_health() -> fixes::Health {
+    fixes::health()
+}
+
+#[tauri::command]
+async fn changes_notice_seen() {
+    fixes::notice_seen()
+}
+
+/// Set the damaged files aside and start an empty list (after the user confirmed).
+#[tauri::command]
+async fn changes_start_over() -> Result<(), String> {
+    fixes::start_over()
+}
+
+/// Reports of the games played in automatic mode, newest first.
+#[tauri::command]
+async fn sessions_list() -> Vec<sessions::Report> {
+    sessions::list()
+}
+
+#[tauri::command]
+async fn sessions_clear() -> Result<(), String> {
+    sessions::clear()
+}
+
+/// Undo again what did not go back after the last game.
+#[tauri::command]
+async fn session_retry(lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    auto::retry()
+}
+
+/// Running programs the user can add as a game: (path, exe name).
+#[tauri::command]
+async fn game_candidates() -> Vec<(String, String)> {
+    checks::game_priority::candidates()
+}
+
+#[tauri::command]
+async fn game_add(path: String, lang: String) -> Result<(), String> {
+    i18n::set_language(&lang);
+    games::add(&path)
+}
+
+#[tauri::command]
+async fn game_forget(id: String) -> Result<(), String> {
+    games::forget(&id)
 }
 
 /// Ping, jitter and packet loss. Runs only when the user clicks the button.
@@ -240,7 +294,9 @@ async fn crashes_scan(lang: String) -> Result<crashes::Report, String> {
 async fn perf_measure(app: tauri::AppHandle, lang: String) -> Result<gameperf::Measurement, String> {
     i18n::set_language(&lang);
     let pm = app.path().resource_dir().ok().map(|d| d.join("bin").join("PresentMon.exe"));
-    gameperf::measure(pm)
+    gameperf::measure(pm, |secs| {
+        let _ = app.emit_to(MAIN, "perf-phase", secs);
+    })
 }
 
 /// Graphics driver and Windows build now vs. the last measurement.
@@ -497,6 +553,15 @@ pub fn run() {
             revert_fix,
             revert_all,
             list_changes,
+            changes_health,
+            changes_notice_seen,
+            changes_start_over,
+            sessions_list,
+            sessions_clear,
+            session_retry,
+            game_candidates,
+            game_add,
+            game_forget,
             network_test,
             boost_state,
             boost_on,

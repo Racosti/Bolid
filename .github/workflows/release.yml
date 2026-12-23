@@ -2,9 +2,10 @@ name: Release
 
 # Builds the Windows installer and publishes it on the Releases page, so anyone
 # with access can download it without going into Actions.
-# Runs on every change to main (updates the release for the current version)
-# and can be started by hand: Actions → Release → Run workflow.
-# A new version number in src-tauri/tauri.conf.json makes a new release.
+# Runs on every change to main, but builds only when the version number in
+# src-tauri/tauri.conf.json has no release yet: a published installer must not
+# change afterwards (its checksum and Windows' trust in the file depend on it).
+# Started by hand (Actions → Release → Run workflow) it replaces the files.
 
 on:
   push:
@@ -19,7 +20,30 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          TAG="v$(jq -r .version src-tauri/tauri.conf.json)"
+          # A failed lookup (no network, no permission) must stop the run, not count as "no release".
+          TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if [ "$EVENT" = push ] && grep -qxF "$TAG" <<< "$TAGS"; then
+            echo "$TAG is already published, nothing to do."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
   windows:
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

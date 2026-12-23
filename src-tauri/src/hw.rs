@@ -20,6 +20,8 @@ pub struct HwStats {
     pub gpu_pct: Option<f32>,
     pub gpu_temp: Option<f32>,
     pub vram_used_gb: Option<f32>,
+    /// Size of the card's own memory. None for integrated graphics, which use RAM.
+    pub vram_total_gb: Option<f32>,
 }
 
 struct State {
@@ -37,6 +39,16 @@ struct State {
 static WORKER: OnceLock<Mutex<mpsc::Sender<mpsc::Sender<HwStats>>>> = OnceLock::new();
 
 pub fn stats() -> HwStats {
+    ask().and_then(|rx| rx.recv().ok()).unwrap_or_default()
+}
+
+/// Like `stats`, but gives up when a reader hangs (e.g. nvidia-smi).
+pub fn stats_within(limit: std::time::Duration) -> Option<HwStats> {
+    ask()?.recv_timeout(limit).ok()
+}
+
+/// Ask the worker thread; the answer comes on the channel.
+fn ask() -> Option<mpsc::Receiver<HwStats>> {
     let worker = WORKER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<mpsc::Sender<HwStats>>();
         std::thread::spawn(move || {
@@ -59,10 +71,7 @@ pub fn stats() -> HwStats {
         .lock()
         .map(|w| w.send(tx).is_ok())
         .unwrap_or(false);
-    if !sent {
-        return HwStats::default();
-    }
-    rx.recv().unwrap_or_default()
+    sent.then_some(rx)
 }
 
 fn read(st: &mut State) -> HwStats {
@@ -79,20 +88,25 @@ fn read(st: &mut State) -> HwStats {
         out.ram_total_gb = total / GB;
     }
 
+    let mut card = 0;
     if let Some(gpus) = st.gpus.as_mut() {
         gpus.refresh(false);
         // The GPU with the most VRAM is the one games use.
         if let Some(g) = gpus.iter().max_by_key(|g| g.total_memory().unwrap_or(0)) {
             out.gpu_name = g.model().map(str::to_string);
             out.gpu_pct = g.usage();
+            card = g.total_memory().unwrap_or(0);
         }
     }
     // sysinfo only counts Bolid's own GPU memory, so the system-wide
     // counters are used instead. Integrated graphics have (almost) no
     // dedicated memory and use shared RAM, so that is shown for them.
     out.vram_used_gb = st.gpu_mem.as_ref().and_then(|q| q.read()).map(|(dedicated, shared)| {
-        let bytes = if dedicated >= 256.0 * 1024.0 * 1024.0 { dedicated } else { shared };
-        bytes as f32 / GB
+        let own = dedicated >= 256.0 * 1024.0 * 1024.0;
+        if own && card >= 2 << 30 {
+            out.vram_total_gb = Some(card as f32 / GB);
+        }
+        (if own { dedicated } else { shared }) as f32 / GB
     });
 
     if let Some(c) = st.components.as_mut() {

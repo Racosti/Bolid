@@ -7,8 +7,10 @@
 //! the PC goes down mid-game, the next start of Bolid finds it and puts the
 //! settings back.
 
+use crate::checks::game_priority::{game_name, running_games, Running};
 use crate::fixes::{self, boost};
 use crate::i18n::t;
+use crate::sessions;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -46,9 +48,9 @@ impl Tracker {
     /// `games`: running game processes; `foreground`: process of the window in front.
     /// Only the foreground starts a session, so tools that merely sit in a
     /// Steam folder in the background don't.
-    pub fn step(&mut self, games: &[(u32, String)], foreground: Option<u32>) -> Event {
-        let front = foreground.and_then(|pid| games.iter().find(|g| g.0 == pid)).map(|g| g.1.clone());
-        self.left_behind.retain(|l| games.iter().any(|g| g.1 == *l));
+    pub fn step(&mut self, games: &[Running], foreground: Option<u32>) -> Event {
+        let front = foreground.and_then(|pid| games.iter().find(|g| g.pid == pid)).map(|g| g.exe.clone());
+        self.left_behind.retain(|l| games.iter().any(|g| g.exe == *l));
         let front = front.filter(|f| !self.left_behind.contains(f));
         // How long the same game has been in front.
         if front.is_none() || front != self.candidate {
@@ -69,7 +71,7 @@ impl Tracker {
                 _ => Event::None,
             };
         };
-        let running = games.iter().any(|g| g.1 == *active);
+        let running = games.iter().any(|g| g.exe == *active);
         match &self.candidate {
             // The launcher may be gone already, or stay open behind the game.
             Some(next) if next != active && (!running || self.count >= SEEN) => {
@@ -93,6 +95,11 @@ impl Tracker {
                 Event::Stopped
             }
         }
+    }
+
+    /// Is the current game running right now?
+    fn present(&self) -> bool {
+        self.active.is_some() && self.missing == 0
     }
 
     fn resume(&mut self, game: String) {
@@ -184,6 +191,7 @@ fn start(game: &str, switched: bool) {
         errors.extend(fixes::revert("game_priority").err());
     }
     errors.extend(boost::on_auto(&steps));
+    sessions::note_changes();
     set_errors(errors);
 }
 
@@ -193,7 +201,11 @@ fn stop(relaunch: bool) {
     if session().is_none() {
         return;
     }
-    match boost::off_auto(relaunch) {
+    // Whatever was switched on by hand meanwhile goes off with the rest.
+    sessions::note_changes();
+    let result = boost::off_auto(relaunch);
+    sessions::settle();
+    match result {
         Ok(()) => {
             unmark();
             set_errors(vec![]);
@@ -208,6 +220,25 @@ fn stop(relaunch: bool) {
 /// shutting down no program is started again.
 pub fn finish() {
     stop(!shutting_down());
+    sessions::finish(sessions::End::Quit);
+}
+
+/// "Try again" on a report that says something did not go back.
+pub fn retry() -> Result<(), String> {
+    if sessions::playing() {
+        return Err(t("Teraz działa gra. Bolid spróbuje ponownie, gdy ją zamkniesz.", "A game is running now. Bolid tries again when you close it."));
+    }
+    {
+        let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
+        // Already undone from the list of changes: only the report is out of date.
+        if session().is_some() {
+            boost::off_auto(true)?;
+            unmark();
+            set_errors(vec![]);
+        }
+    }
+    sessions::recheck();
+    Ok(())
 }
 
 /// The switch on the main page.
@@ -224,6 +255,7 @@ pub fn manual_on(ids: &[String]) -> Result<(), String> {
 pub fn manual_off() -> Result<(), String> {
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     boost::off()?;
+    sessions::undone_by_hand(None);
     unmark();
     set_errors(vec![]);
     Ok(())
@@ -232,6 +264,7 @@ pub fn manual_off() -> Result<(), String> {
 /// "Undo" on the list of changes. In a session the step is not taken again.
 pub fn undo(id: &str) -> Result<(), String> {
     fixes::revert(id)?;
+    sessions::undone_by_hand(Some(id));
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(mut s) = session() {
         s.declined.push(id.to_string());
@@ -243,6 +276,7 @@ pub fn undo(id: &str) -> Result<(), String> {
 /// "Undo all" on the list of changes also ends the session.
 pub fn undo_all() -> Result<(), String> {
     fixes::revert_all()?;
+    sessions::undone_by_hand(None);
     let _lock = SWITCH.lock().unwrap_or_else(|e| e.into_inner());
     if !boost_active() {
         unmark();
@@ -264,6 +298,7 @@ pub fn configure(on: bool, steps: Vec<String>) -> Result<(), String> {
     if !on {
         set_errors(vec![]);
         stop(true);
+        sessions::finish(sessions::End::Quit);
         FORGET.store(true, Ordering::Relaxed);
     }
     Ok(())
@@ -306,7 +341,6 @@ pub fn state() -> State {
 
 /// Watch for games until Bolid closes. `changed` runs after every switch.
 pub fn watch(changed: impl Fn()) {
-    use crate::checks::game_priority::running_games;
     let Ok(mut sys) = sysinfo::System::new() else {
         return;
     };
@@ -316,14 +350,24 @@ pub fn watch(changed: impl Fn()) {
         // if the same game never stopped; after a new sign-in the settings go
         // back first and the game starts a fresh session.
         let same_login = s.since > signed_in_at();
-        let running = running_games(&mut sys).iter().any(|g| g.1 == s.game);
-        if crate::settings::get().auto_on && same_login && running {
+        let running = running_games(&mut sys).iter().any(|g| g.exe == s.game);
+        let resume = crate::settings::get().auto_on && same_login && running;
+        if resume {
+            sessions::recover(true);
             tracker.resume(s.game);
         } else {
+            // Read before undoing, so the report gets the outcome of each step.
+            sessions::recover(true);
             stop(same_login);
+            sessions::finish(sessions::End::Lost);
             changed();
         }
+    } else {
+        sessions::recover(false);
     }
+    // A sudden restart is in the Windows log only now.
+    sessions::check_crash();
+    let mut last_sample = None;
     loop {
         std::thread::sleep(POLL);
         if FORGET.swap(false, Ordering::Relaxed) {
@@ -332,11 +376,28 @@ pub fn watch(changed: impl Fn()) {
         if !crate::settings::get().auto_on {
             continue;
         }
-        match tracker.step(&running_games(&mut sys), foreground_pid()) {
-            Event::Started(game) => start(&game, false),
-            Event::Switched(game) => start(&game, true),
-            Event::Stopped => stop(true),
-            Event::None => continue,
+        let games = running_games(&mut sys);
+        let name = |exe: &str| games.iter().find(|g| g.exe == exe).map_or(exe.to_string(), |g| game_name(&g.path));
+        match tracker.step(&games, foreground_pid()) {
+            Event::Started(game) => {
+                sessions::begin(&name(&game), &game);
+                last_sample = None;
+                start(&game, false);
+            }
+            Event::Switched(game) => {
+                sessions::switched(&name(&game), &game);
+                start(&game, true);
+            }
+            Event::Stopped => {
+                stop(true);
+                sessions::finish(sessions::End::Closed);
+                changed();
+                sessions::check_crash();
+            }
+            Event::None => {
+                sessions::tick(tracker.present(), &mut last_sample);
+                continue;
+            }
         }
         changed();
     }
@@ -371,7 +432,7 @@ fn shutting_down() -> bool {
 }
 
 #[cfg(windows)]
-fn foreground_pid() -> Option<u32> {
+pub(crate) fn foreground_pid() -> Option<u32> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
     let mut pid = 0;
     // SAFETY: plain queries; a null window gives pid 0.
@@ -382,7 +443,7 @@ fn foreground_pid() -> Option<u32> {
 }
 
 #[cfg(not(windows))]
-fn foreground_pid() -> Option<u32> {
+pub(crate) fn foreground_pid() -> Option<u32> {
     None
 }
 
@@ -390,8 +451,8 @@ fn foreground_pid() -> Option<u32> {
 mod tests {
     use super::*;
 
-    fn g(list: &[(u32, &str)]) -> Vec<(u32, String)> {
-        list.iter().map(|(p, n)| (*p, n.to_string())).collect()
+    fn g(list: &[(u32, &str)]) -> Vec<Running> {
+        list.iter().map(|(p, n)| Running { pid: *p, exe: n.to_string(), path: String::new() }).collect()
     }
 
     #[test]

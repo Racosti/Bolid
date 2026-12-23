@@ -2,6 +2,10 @@
 // nothing leaves the computer.
 const { invoke } = window.__TAURI__.core;
 
+// The user's own choice wins; otherwise the Windows language, like in the main window.
+let lang = localStorage.getItem("lang");
+if (!lang) invoke("system_language").then((l) => (lang = l)).catch(() => {});
+
 const pct = (v) => (v == null ? "—" : `${Math.round(v)}%`);
 const gb = (v) => (v == null ? "—" : `${v.toFixed(1)} GB`);
 
@@ -10,7 +14,7 @@ function temp(id, v) {
   e.textContent = v == null ? "—" : `${Math.round(v)}°C`;
   e.className = v == null ? "" : v >= 90 ? "very-hot" : v >= 80 ? "hot" : "";
   // Explain the dash on hover: no driver, no reading.
-  const pl = (localStorage.getItem("lang") || "pl") === "pl";
+  const pl = (localStorage.getItem("lang") || lang) === "pl";
   e.title = v == null ? (pl ? "Windows nie udostępnia tej temperatury bez dodatkowego sterownika." : "Windows doesn't expose this temperature without an extra driver.") : "";
 }
 

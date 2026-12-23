@@ -42,7 +42,7 @@ fn latest_per_game(history: &[Measurement]) -> Vec<&Measurement> {
     let mut out: Vec<&Measurement> = vec![];
     for m in history.iter().rev() {
         let same_pc = m.gpu.is_none() || m.gpu.as_ref() == gpu;
-        if m.bound.is_some() && same_pc && !out.iter().any(|o| o.game.eq_ignore_ascii_case(&m.game)) {
+        if m.bound.is_some() && !m.unfocused && same_pc && !out.iter().any(|o| o.game.eq_ignore_ascii_case(&m.game)) {
             out.push(m);
         }
     }
