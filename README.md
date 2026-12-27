@@ -1,3 +1,5 @@
+<img src="src-tauri/icons/128x128%402x.png" alt="Bolid icon" width="112" height="112">
+
 # Bolid
 
 **Find what slows your games on Windows and fix it in one click. Free, open source, no account, no telemetry.**
