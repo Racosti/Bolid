@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="g"><stop offset=".35" stop-color="#3fe3c3" stop-opacity=".42"/><stop offset="1" stop-color="#3fe3c3" stop-opacity=".06"/></radialGradient>
+    <clipPath id="c"><rect x="15" y="15" width="482" height="482" rx="96.4"/></clipPath>
+  </defs>
+  <rect x="15" y="15" width="482" height="482" rx="96.4" fill="#0a1015"/>
+  <circle cx="256" cy="256" r="298.84" fill="url(#g)" clip-path="url(#c)"/>
+  <rect x="23.860294117647058" y="23.860294117647058" width="464.27941176470586" height="464.27941176470586" rx="87.53970588235295" fill="none" stroke="#3fe3c3" stroke-width="17.720588235294116"/>
+  <rect x="125.57647058823528" y="125.57647058823528" width="260.84705882352944" height="260.84705882352944" rx="39.694117647058825" fill="#3fe3c3"/>
+</svg>

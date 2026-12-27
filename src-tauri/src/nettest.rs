@@ -281,7 +281,7 @@ pub fn phase(rtts: &[Option<u32>], bytes: u64, secs: f64) -> LoadPhase {
     LoadPhase {
         ping_ms: median(rtts),
         loss_pct: if sent == 0 { 0.0 } else { 100.0 * lost as f64 / sent as f64 },
-        mbps: (bytes > 0 && secs > 0.0).then(|| bytes as f64 * 8.0 / secs / 1_000_000.0),
+        mbps: (bytes > 0 && secs > 0.0).then_some(bytes as f64 * 8.0 / secs / 1_000_000.0),
     }
 }
 
