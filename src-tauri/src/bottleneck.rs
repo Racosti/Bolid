@@ -668,7 +668,7 @@ pub fn assess(pc: &Pc, history: &[Measurement], opt: &Options, today: (u32, u32)
         (None, None) => ("unknown", "estimate"),
     };
 
-    let (title, mut text) = verdict(limit, own, est.map(|e| e.1), res, fast, pc.kind, cpu.is_some(), gpu.is_some());
+    let (title, mut text) = verdict(limit, own, est.map(|e| e.1), res, fast, pc.kind, pc.soldered, cpu.is_some(), gpu.is_some());
     if let (Some((b, ..)), Some((e, _))) = (own, est) {
         if (b == "cpu" && e == "gpu") || (b == "gpu" && e == "cpu") {
             text.push(' ');
@@ -752,7 +752,7 @@ fn keep(limit: &str, c: &Cpu, g: &Gpu, res: usize, fast: bool) -> Suggestion {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn verdict(limit: &str, own: Option<(&str, usize, usize)>, q: Option<f64>, res: usize, fast: bool, kind: Kind, cpu: bool, gpu: bool) -> (String, String) {
+fn verdict(limit: &str, own: Option<(&str, usize, usize)>, q: Option<f64>, res: usize, fast: bool, kind: Kind, soldered: bool, cpu: bool, gpu: bool) -> (String, String) {
     let r = res_name(res);
     let games = if fast { t("szybkich grach na niskich detalach", "fast games at low settings") } else { t("ładnych grach na wysokich detalach", "good-looking games at high settings") };
     // "about 70%", rounded to tens: more digits would pretend to know more.
@@ -791,6 +791,11 @@ fn verdict(limit: &str, own: Option<(&str, usize, usize)>, q: Option<f64>, res: 
             format!("Estimate: at {r}, in {games}, the processor and the card are about equally fast. Neither wastes the other."),
         ),
         _ => match (kind, cpu, gpu) {
+            // Soldered memory can't be swapped, so it must not be offered.
+            (Kind::Laptop, ..) if soldered => t(
+                "Szybkość części laptopa zależy od limitu mocy, więc z samej nazwy byłoby to zgadywanie. Zmierz trzy gry w zakładce Pomiar. Procesor, grafika i pamięć są tu na stałe, wymienić da się najwyżej dysk.",
+                "How fast laptop parts are depends on their power limit, so the name alone would be guessing. Measure three games on the Measure tab. The processor, graphics and memory are fixed here; only the drive can be swapped at most.",
+            ),
             (Kind::Laptop, ..) => t(
                 "Szybkość części laptopa zależy od limitu mocy, więc z samej nazwy byłoby to zgadywanie. Zmierz trzy gry w zakładce Pomiar. Procesora i karty w laptopie się nie wymienia, najwyżej pamięć i dysk.",
                 "How fast laptop parts are depends on their power limit, so the name alone would be guessing. Measure three games on the Measure tab. A laptop's processor and card can't be swapped, only memory and the drive at most.",
@@ -1185,6 +1190,7 @@ mod tests {
         p.soldered = true;
         let r = run(&p, 0, false);
         assert_eq!((r.limit, r.cpu.pct, r.suggestions.len()), ("unknown", None, 0));
+        assert!(!r.text.contains("only memory") && !r.text.contains("najwyżej pamięć"), "soldered memory can't be swapped: {}", r.text);
         // A gaming laptop from before "Laptop GPU" was in the name.
         let mut p = pc("Intel(R) Core(TM) i7-7700HQ CPU @ 2.80GHz", "NVIDIA GeForce GTX 1060");
         p.kind = Kind::Laptop;
