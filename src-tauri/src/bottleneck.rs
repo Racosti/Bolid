@@ -33,6 +33,13 @@ const LOOKS: f64 = 0.9;
 const LIMIT: f64 = 0.85;
 /// Less than this isn't worth paying for.
 const GPU_GAIN: f64 = 0.30;
+/// GeForce drivers lean on the processor, so few GeForce cards pass `LIMIT` next
+/// to an older one. They may fall this low, and the text then says so. A Radeon
+/// may too, but only when it would otherwise be missing next to a GeForce.
+const GEFORCE_LIMIT: f64 = 0.75;
+/// Intel's LGA1700 on a DDR4 board: Tom's Hardware puts the i7-14700K there level
+/// with the Ryzen 7 5800X3D, against 76.4 with DDR5.
+const INTEL_DDR4: f64 = 0.94;
 const CPU_GAIN: f64 = 0.15;
 
 /// Frames the card can draw, in units of processor score.
@@ -40,11 +47,15 @@ fn gpu_cap(g: &Gpu, res: usize, fast: bool) -> f64 {
     g.speed[res] * TOP_FPS[res] / TOP_FPS[0] * if fast { FAST } else { LOOKS }
 }
 
+fn geforce(g: &Gpu) -> bool {
+    g.name.starts_with("GeForce")
+}
+
 /// Frames the processor can prepare. GeForce drivers need more of it, which
 /// shows on slower chips (TechSpot 3193: on a Ryzen 5 5500 the RX 9060 XT beats
 /// the RTX 5070 by 12%).
 fn cpu_cap(c: f64, g: &Gpu) -> f64 {
-    if !g.name.starts_with("GeForce") {
+    if !geforce(g) {
         return c;
     }
     let cost = ((90.0 - c) / (90.0 - 42.0)).clamp(0.0, 1.0) * 0.11;
@@ -264,6 +275,28 @@ fn new_board_note() -> String {
     )
 }
 
+fn intel_microcode_note() -> String {
+    t(
+        "Ta seria Intela miała problem ze stabilnością. BIOS musi mieć mikrokod 0x12B lub nowszy, zanim włożysz procesor.",
+        "This Intel series had a stability problem. The BIOS must include microcode 0x12B or newer before you fit the processor.",
+    )
+}
+
+fn intel_ddr4_board() -> String {
+    t(
+        "Intel z płytą B760 w wersji DDR4 (sprawdź to w nazwie płyty). Zostaje Twoja pamięć. Na tę podstawkę nie zapowiedziano nowej generacji.",
+        "Intel with a B760 board in its DDR4 version (check the board's name). Your memory stays. No new generation has been announced for this socket.",
+    )
+}
+
+fn intel_new_board(ddr: u32) -> String {
+    let ram = if ddr == 5 { t("Twoja pamięć DDR5 zostaje.", "Your DDR5 memory stays.") } else { t("Potrzebna też nowa pamięć DDR5 (2×16 GB).", "It also needs new DDR5 memory (2×16 GB).") };
+    t(
+        format!("Intel z płytą B860. {ram} Następna generacja Intela będzie miała już inną podstawkę."),
+        format!("Intel with a B860 board. {ram} Intel's next generation will use a different socket."),
+    )
+}
+
 fn cpu_checks(new: &Cpu, chipset: &str, board: &str) -> Vec<String> {
     let mut v = vec![t(
         "Lista procesorów na stronie producenta płyty: znajdź swój model płyty i zaktualizuj BIOS przed wymianą, na starym procesorze.",
@@ -282,10 +315,7 @@ fn cpu_checks(new: &Cpu, chipset: &str, board: &str) -> Vec<String> {
         ));
     }
     if crate::cpuinfo::intel_vmin_affected(&new.name.replace("Core ", "Core(TM) ")) {
-        v.push(t(
-            "Ta seria Intela miała problem ze stabilnością. BIOS musi mieć mikrokod 0x12B lub nowszy, zanim włożysz procesor.",
-            "This Intel series had a stability problem. The BIOS must include microcode 0x12B or newer before you fit the processor.",
-        ));
+        v.push(intel_microcode_note());
     }
     v.push(t("Chłodzenie: sprawdź, czy obecne pasuje i ma zapas mocy.", "Cooler: check that the current one fits and can handle it."));
     if vendor_built(board) {
@@ -312,6 +342,15 @@ impl Situation<'_> {
 
     /// Cards that fit next to processor `c`, with their expected gain over today.
     fn cards(&self, c: &Cpu) -> Vec<(&'static BuyGpu, &'static Gpu, f64)> {
+        let strict = self.cards_within(c, LIMIT);
+        // Next to a GeForce that the processor holds back a little, a Radeon may be held back as much.
+        if strict.iter().any(|x| geforce(x.1)) && !strict.iter().any(|x| !geforce(x.1)) {
+            return self.cards_within(c, GEFORCE_LIMIT);
+        }
+        strict
+    }
+
+    fn cards_within(&self, c: &Cpu, radeon_limit: f64) -> Vec<(&'static BuyGpu, &'static Gpu, f64)> {
         let need = [8, 12, 16][self.res];
         BUY_GPUS
             .iter()
@@ -319,8 +358,8 @@ impl Situation<'_> {
             .filter(|(_, g)| g.vram >= need && g.vram >= self.gpu.vram)
             // Never from one 8 GB card to another.
             .filter(|(_, g)| g.vram > 8 || self.gpu.vram < 8)
-            .filter(|(_, g)| !(g.vram <= 8 && g.name.starts_with("GeForce") && pcie3(c, &self.chipset)))
-            .filter(|(_, g)| ratio(c.score, g, self.res, self.fast) >= LIMIT)
+            .filter(|(_, g)| !(g.vram <= 8 && geforce(g) && pcie3(c, &self.chipset)))
+            .filter(|(_, g)| ratio(c.score, g, self.res, self.fast) >= if geforce(g) { GEFORCE_LIMIT } else { radeon_limit })
             .map(|(b, g)| (b, g, speed(c.score, g, self.res, self.fast) / self.now() - 1.0))
             .filter(|(_, _, gain)| *gain >= GPU_GAIN)
             .collect()
@@ -328,12 +367,12 @@ impl Situation<'_> {
 
     /// Processors for `socket` worth having, cheapest sensible one first and
     /// the strongest after it if it adds something.
-    fn chips(&self, socket: &str, measured: bool) -> Vec<(&'static Cpu, f64)> {
+    fn chips(&self, socket: &str, factor: f64, measured: bool) -> Vec<(&'static Cpu, f64)> {
         let mut all: Vec<(&'static Cpu, f64, f64)> = BUY_CPUS
             .iter()
             .filter_map(|(n, price)| Some((parts::cpu(n)?, *price)))
-            .filter(|(c, _)| c.socket == socket && c.score >= self.cpu.score * 1.15)
-            .map(|(c, price)| (c, price, speed(c.score, self.gpu, self.res, self.fast) / self.now() - 1.0))
+            .filter(|(c, _)| c.socket == socket && c.score * factor >= self.cpu.score * 1.15)
+            .map(|(c, price)| (c, price, speed(c.score * factor, self.gpu, self.res, self.fast) / self.now() - 1.0))
             .filter(|(_, _, gain)| measured || *gain >= CPU_GAIN)
             .collect();
         all.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -350,41 +389,80 @@ impl Situation<'_> {
         out
     }
 
+    /// Why a brand has no card on the list: too much for the processor, or no clear step up.
+    fn brand_missing(&self, nvidia: bool) -> String {
+        let fits = |g: &Gpu| g.vram >= [9, 12, 16][self.res].max(self.gpu.vram);
+        let held_back = BUY_GPUS
+            .iter()
+            .filter_map(|b| parts::gpu(b.name))
+            .any(|g| geforce(g) == nvidia && fits(g) && speed(self.cpu.score, g, self.res, self.fast) / self.now() - 1.0 >= GPU_GAIN);
+        let brand = if nvidia { "NVIDIA" } else { "AMD" };
+        if held_back {
+            t(
+                format!("Marki {brand} tu nie ma, bo kartę dającą wyraźny zysk za mocno ograniczałby Twój procesor."),
+                format!("There is no {brand} card here: your processor would hold back too much of any that gives a clear gain."),
+            )
+        } else {
+            t(
+                format!("Marki {brand} tu nie ma, bo żadna jej opłacalna karta nie da Ci wyraźnego zysku."),
+                format!("There is no {brand} card here: none that is worth its price gives you a clear gain."),
+            )
+        }
+    }
+
     fn gpu_suggestions(&self) -> Vec<Suggestion> {
         let cards = self.cards(self.cpu);
         let perf = |g: &Gpu| speed(self.cpu.score, g, self.res, self.fast);
-        let mut picks: Vec<&(&BuyGpu, &Gpu, f64)> = vec![];
-        // Best value among cards with room in memory, then one clearly stronger.
-        let roomy = || cards.iter().filter(|x| x.1.vram > 8);
         let value = |x: &&(&BuyGpu, &Gpu, f64)| perf(x.1) / x.0.price;
-        if let Some(best) = roomy().max_by(|a, b| value(a).total_cmp(&value(b))) {
-            picks.push(best);
-            if let Some(up) = roomy().filter(|x| perf(x.1) >= perf(best.1) * 1.15).max_by(|a, b| value(a).total_cmp(&value(b))) {
-                picks.push(up);
-            }
+        let best = |f: &dyn Fn(&Gpu) -> bool| cards.iter().filter(|x| f(x.1)).max_by(|a, b| value(a).total_cmp(&value(b)));
+        // The best card of each brand with room in memory, the better value first.
+        let mut picks: Vec<&(&BuyGpu, &Gpu, f64)> =
+            [best(&|g| g.vram > 8 && !geforce(g)), best(&|g| g.vram > 8 && geforce(g))].into_iter().flatten().collect();
+        picks.sort_by(|a, b| value(b).total_cmp(&value(a)));
+        let brands = picks.len();
+        // One clearly stronger than both.
+        let top = picks.iter().map(|x| perf(x.1)).fold(0.0, f64::max);
+        if brands > 0 {
+            picks.extend(best(&|g| g.vram > 8 && perf(g) >= top * 1.15));
         }
         // A cheaper 8 GB card goes last and says why.
         let cheapest = picks.iter().map(|x| x.0.price).reduce(f64::min).unwrap_or(f64::MAX);
-        if let Some(low) = cards.iter().filter(|x| x.1.vram <= 8 && x.0.price < cheapest * 0.9).max_by(|a, b| value(a).total_cmp(&value(b))) {
-            picks.push(low);
-        }
+        picks.extend(cards.iter().filter(|x| x.1.vram <= 8 && x.0.price < cheapest * 0.9).max_by(|a, b| value(a).total_cmp(&value(b))));
+        let one_brand = picks.iter().all(|x| geforce(x.1)) || picks.iter().all(|x| !geforce(x.1));
         picks
             .iter()
             .enumerate()
-            .map(|(i, (b, g, gain))| {
-                let role = if g.vram <= 8 {
+            .map(|(i, x)| {
+                let (b, g, gain) = **x;
+                let mut text = if g.vram <= 8 {
                     t("Najtańsza karta, która ma tu sens.", "The cheapest card that makes sense here.")
                 } else if i == 0 {
                     t("Najlepszy stosunek wydajności do ceny dla Twojego procesora i ekranu.", "Best performance for the money with your processor and screen.")
+                } else if i < brands && geforce(g) {
+                    t("Najlepszy wybór od NVIDII: masz DLSS i zwykle szybszy ray tracing.", "The best pick from NVIDIA: you get DLSS and usually faster ray tracing.")
+                } else if i < brands {
+                    t("Najlepszy wybór od AMD.", "The best pick from AMD.")
                 } else {
-                    t("Mocniejszy krok, Twój procesor jeszcze za nią nadąży.", "A stronger step that your processor can still keep up with.")
+                    t("Mocniejszy krok.", "A stronger step.")
                 };
-                let other = b.other.map(|o| t(format!(" Podobna karta drugiej marki: {o}."), format!(" The other brand's nearest card: {o}."))).unwrap_or_default();
+                // Against the best value on the list, not against a price that will change.
+                if i > 0 && value(x) < value(&picks[0]) * 0.85 {
+                    text.push(' ');
+                    text.push_str(&t("Płacisz za nią wyraźnie więcej za tę samą liczbę klatek.", "You pay clearly more for the same number of frames."));
+                }
+                if ratio(self.cpu.score, g, self.res, self.fast) < LIMIT {
+                    text.push(' ');
+                    text.push_str(&t("Twój procesor nie wykorzysta jej w pełni.", "Your processor won't use all of it."));
+                }
+                if i == 0 && one_brand {
+                    text.push(' ');
+                    text.push_str(&self.brand_missing(!geforce(g)));
+                }
                 Suggestion {
                     kind: "gpu",
                     title: g.name.to_string(),
-                    text: format!("{role}{other}"),
-                    gain: gain_range(*gain),
+                    text,
+                    gain: gain_range(gain),
                     check: gpu_checks(b, g, self.cpu.name, self.board),
                 }
             })
@@ -392,7 +470,7 @@ impl Situation<'_> {
     }
 
     fn cpu_suggestions(&self, ddr: u32, measured: bool) -> Vec<Suggestion> {
-        let same = self.chips(self.cpu.socket, measured);
+        let same = self.chips(self.cpu.socket, 1.0, measured);
         if !same.is_empty() {
             let several = same.len() > 1;
             return same
@@ -407,9 +485,17 @@ impl Situation<'_> {
                             (_, 0) => t("Tańszy krok. ", "The cheaper step. "),
                             _ => t("Mocniejszy krok. ", "The stronger step. "),
                         };
+                        // Say why the other maker is not on the list.
+                        let other = if i > 0 {
+                            String::new()
+                        } else if c.socket.starts_with("AM") {
+                            t(" Procesor Intela wymagałby nowej płyty.", " An Intel processor would need a new board.")
+                        } else {
+                            t(" Procesor AMD wymagałby nowej płyty.", " An AMD processor would need a new board.")
+                        };
                         t(
-                            format!("{role}Pasuje do Twojej podstawki {}: zostaje płyta i pamięć, wymieniasz tylko procesor.", c.socket),
-                            format!("{role}Fits your {} socket: the board and memory stay, only the processor changes.", c.socket),
+                            format!("{role}Pasuje do Twojej podstawki {}: zostaje płyta i pamięć, wymieniasz tylko procesor.{other}", c.socket),
+                            format!("{role}Fits your {} socket: the board and memory stay, only the processor changes.{other}", c.socket),
                         )
                     },
                     gain: gain_range(gain),
@@ -424,6 +510,9 @@ impl Situation<'_> {
         let mut out = vec![];
         let mut swap = |c: &'static Cpu, gain: f64, text: String| {
             let mut check = vec![new_board_note()];
+            if c.socket == "LGA1700" {
+                check.push(intel_microcode_note());
+            }
             check.push(t("Chłodzenie: sprawdź, czy ma mocowanie do nowej podstawki.", "Cooler: check that it has a mount for the new socket."));
             if vendor_built(self.board) {
                 check.push(oem_note());
@@ -431,7 +520,7 @@ impl Situation<'_> {
             out.push(Suggestion { kind: "platform", title: c.name.to_string(), text, gain: gain_range(gain), check });
         };
         if ddr == 4 && self.cpu.socket != "AM4" {
-            if let Some((c, gain)) = self.chips("AM4", measured).pop() {
+            if let Some((c, gain)) = self.chips("AM4", 1.0, measured).pop() {
                 swap(
                     c,
                     gain,
@@ -442,7 +531,12 @@ impl Situation<'_> {
                 );
             }
         }
-        if let Some((c, gain)) = self.chips("AM5", measured).pop() {
+        if ddr == 4 && self.cpu.socket != "LGA1700" {
+            if let Some((c, gain)) = self.chips("LGA1700", INTEL_DDR4, measured).pop() {
+                swap(c, gain, intel_ddr4_board());
+            }
+        }
+        if let Some((c, gain)) = self.chips("AM5", 1.0, measured).pop() {
             let ram = if ddr == 5 {
                 t("Twoja pamięć DDR5 zostaje.", "Your DDR5 memory stays.")
             } else {
@@ -457,32 +551,63 @@ impl Situation<'_> {
                 ),
             );
         }
+        // With DDR4 in hand the LGA1700 way above is the cheaper Intel one.
+        if ddr != 4 {
+            if let Some((c, gain)) = self.chips("LGA1851", 1.0, measured).pop() {
+                swap(c, gain, intel_new_board(ddr));
+            }
+        }
         out
     }
 
     /// Processor and card together, when either one alone would be held back by the other.
-    fn set_suggestion(&self, ddr: u32) -> Option<Suggestion> {
-        let on = |socket: &str| -> Vec<(&'static Cpu, f64)> {
+    /// One with a Radeon and one with a GeForce; on a new board also AMD and Intel.
+    fn set_suggestions(&self, ddr: u32) -> Vec<Suggestion> {
+        let on = |socket: &str, factor: f64| -> Vec<(&'static Cpu, f64)> {
             BUY_CPUS
                 .iter()
                 .filter_map(|(n, p)| Some((parts::cpu(n)?, *p)))
-                .filter(|(c, _)| c.socket == socket && c.score >= self.cpu.score * 1.15)
+                .filter(|(c, _)| c.socket == socket && c.score * factor >= self.cpu.score * 1.15)
                 .collect()
         };
-        let mut chips = on(self.cpu.socket);
-        let new_board = chips.is_empty();
-        if new_board {
-            // Same rule as in `cpu_suggestions`: a new board only from a clearly dated processor.
-            if self.cpu.score >= 62.0 {
-                return None;
-            }
-            chips = on(if ddr == 4 { "AM4" } else { "AM5" });
+        let own = on(self.cpu.socket, 1.0);
+        let new_board = own.is_empty();
+        // Same rule as in `cpu_suggestions`: a new board only from a clearly dated processor.
+        if new_board && self.cpu.score >= 62.0 {
+            return vec![];
         }
+        let (amd, intel) = match (new_board, ddr) {
+            (false, _) => (own.clone(), own),
+            (_, 4) => (on("AM4", 1.0), on("LGA1700", INTEL_DDR4)),
+            _ => (on("AM5", 1.0), on("LGA1851", 1.0)),
+        };
+        let both = [(amd, false), (intel, true)];
+        let find = |least: f64| -> Vec<Suggestion> {
+            both.iter().filter_map(|(chips, nvidia)| self.best_set(chips, *nvidia, new_board, ddr, least)).collect()
+        };
+        let mut sets = find(0.4);
+        if sets.len() == 1 {
+            // One set is worth it: show the other brand too, even if it gains a little less.
+            let wide = find(GPU_GAIN);
+            if wide.len() == 2 {
+                return wide;
+            }
+            let radeon = sets[0].title.contains("Radeon");
+            let brand = if radeon { "NVIDIA" } else { "AMD" };
+            sets[0].text.push_str(&t(
+                format!(" Zestawu z kartą {brand} tu nie ma, bo żaden nie da Ci wyraźnego zysku."),
+                format!(" There is no set with an {brand} card here: none gives you a clear gain."),
+            ));
+        }
+        sets
+    }
+
+    fn best_set(&self, chips: &[(&'static Cpu, f64)], nvidia: bool, new_board: bool, ddr: u32, least: f64) -> Option<Suggestion> {
         let mut best: Option<(f64, &Cpu, &BuyGpu, &Gpu, f64)> = None;
         for (c, cp) in chips {
             for (b, g, gain) in self.cards(c) {
                 let v = (1.0 + gain) / (cp + b.price);
-                if g.vram > 8 && gain >= 0.4 && best.is_none_or(|x| v > x.0) {
+                if g.vram > 8 && geforce(g) == nvidia && gain >= least && ratio(c.score, g, self.res, self.fast) >= LIMIT && best.is_none_or(|x| v > x.0) {
                     best = Some((v, c, b, g, gain));
                 }
             }
@@ -495,12 +620,15 @@ impl Situation<'_> {
         );
         let how = if new_board {
             check.push(new_board_note());
-            if c.socket == "AM4" {
-                t("Do tego płyta B550. Twoja pamięć DDR4 zostaje.", "Plus a B550 board. Your DDR4 memory stays.")
-            } else if ddr == 5 {
-                t("Do tego płyta B650 lub B850. Twoja pamięć DDR5 zostaje.", "Plus a B650 or B850 board. Your DDR5 memory stays.")
-            } else {
-                t("Do tego płyta B650 lub B850 i pamięć DDR5 (2×16 GB), czyli w praktyce nowy komputer.", "Plus a B650 or B850 board and DDR5 memory (2×16 GB), so in practice a new PC.")
+            if c.socket == "LGA1700" {
+                check.push(intel_microcode_note());
+            }
+            match c.socket {
+                "AM4" => t("Do tego płyta B550. Twoja pamięć DDR4 zostaje.", "Plus a B550 board. Your DDR4 memory stays."),
+                "LGA1700" => intel_ddr4_board(),
+                "LGA1851" => intel_new_board(ddr),
+                _ if ddr == 5 => t("Do tego płyta B650 lub B850. Twoja pamięć DDR5 zostaje.", "Plus a B650 or B850 board. Your DDR5 memory stays."),
+                _ => t("Do tego płyta B650 lub B850 i pamięć DDR5 (2×16 GB), czyli w praktyce nowy komputer.", "Plus a B650 or B850 board and DDR5 memory (2×16 GB), so in practice a new PC."),
             }
         } else {
             check.extend(cpu_checks(c, &self.chipset, self.board));
@@ -688,7 +816,7 @@ pub fn assess(pc: &Pc, history: &[Measurement], opt: &Options, today: (u32, u32)
             "gpu" => {
                 let cards = s.gpu_suggestions();
                 if cards.is_empty() {
-                    suggestions.extend(s.set_suggestion(pc.ddr));
+                    suggestions.extend(s.set_suggestions(pc.ddr));
                 }
                 suggestions.extend(cards);
             }
@@ -696,7 +824,7 @@ pub fn assess(pc: &Pc, history: &[Measurement], opt: &Options, today: (u32, u32)
             "even" => {
                 let cards = s.gpu_suggestions();
                 if cards.is_empty() {
-                    suggestions.extend(s.set_suggestion(pc.ddr));
+                    suggestions.extend(s.set_suggestions(pc.ddr));
                 }
                 suggestions.extend(cards);
             }
@@ -1083,7 +1211,7 @@ mod tests {
                         let r = run(&p, res, fast);
                         let ctx = format!("{} + {} @{} fast={fast}: {:?}", c.name, g.name, res_name(res), names(&r));
                         assert!(["cpu", "gpu", "even"].contains(&r.limit), "{ctx}");
-                        assert!(!r.suggestions.is_empty() && r.suggestions.len() <= 3, "{ctx}");
+                        assert!(!r.suggestions.is_empty() && r.suggestions.len() <= 4, "{ctx}");
                         assert!(r.cpu.pct == Some(100) || r.gpu.pct == Some(100), "{ctx}");
                         for (i, s) in r.suggestions.iter().enumerate() {
                             assert!(r.suggestions[..i].iter().all(|o| o.title != s.title), "twice: {ctx}");
@@ -1096,7 +1224,8 @@ mod tests {
                                     assert_ne!(r.limit, "cpu", "a card for a processor-bound PC: {ctx}");
                                     assert!(n.speed[res] > g.speed[res] * 1.25 && n.vram >= g.vram, "not an upgrade: {ctx}");
                                     assert!(n.vram >= [8, 12, 16][res], "too little memory: {ctx}");
-                                    assert!(ratio(c.score, n, res, fast) >= LIMIT, "the processor can't keep up: {ctx}");
+                                    let loose = geforce(n) || r.suggestions.iter().any(|x| x.title.contains("GeForce"));
+                                    assert!(ratio(c.score, n, res, fast) >= if loose { GEFORCE_LIMIT } else { LIMIT }, "the processor can't keep up: {ctx}");
                                     assert!(!s.check.is_empty(), "{ctx}");
                                 }
                                 "cpu" => {
@@ -1110,18 +1239,54 @@ mod tests {
                                     assert_ne!(n.socket, c.socket, "{ctx}");
                                     assert_eq!(r.limit, "cpu", "{ctx}");
                                     assert!(c.score < 62.0, "a new board for a good processor: {ctx}");
-                                    assert!(n.socket != "AM4" || ddr == 4, "DDR4 board for DDR5 memory: {ctx}");
+                                    assert!(!["AM4", "LGA1700"].contains(&n.socket) || ddr == 4, "DDR4 board for DDR5 memory: {ctx}");
                                 }
                                 "set" => {
                                     let (nc, ng) = s.title.split_once(" + ").unwrap();
                                     let ns = parts::cpu(nc).unwrap().socket;
-                                    assert!(ns == c.socket || (c.score < 62.0 && ns == if ddr == 4 { "AM4" } else { "AM5" }), "{ctx}");
+                                    assert!(ns == c.socket || (c.score < 62.0 && if ddr == 4 { ["AM4", "LGA1700"] } else { ["AM5", "LGA1851"] }.contains(&ns)), "{ctx}");
                                     assert!(parts::gpu(ng).unwrap().speed[res] > g.speed[res], "{ctx}");
                                 }
                                 "keep" => assert_eq!(r.suggestions.len(), 1, "keep and buy at once: {ctx}"),
                                 k => panic!("{k}: {ctx}"),
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Owner, 2026-12-30: not only AMD in the suggestions.
+    #[test]
+    fn both_brands_are_offered() {
+        for (c, g, res) in [
+            ("Ryzen 5 5600", "GeForce RTX 3060", 0), ("Core i5-12400", "GeForce RTX 3060 Ti", 1), ("Ryzen 7 9800X3D", "GeForce RTX 3080", 2),
+            ("Ryzen 5 3600", "GeForce GTX 1660 Super", 0), ("Ryzen 5 7600", "Radeon RX 6700 XT", 1),
+        ] {
+            let n = names(&run(&pc(c, g), res, false));
+            assert!(n.iter().any(|x| x.1.contains("GeForce")) && n.iter().any(|x| x.1.contains("Radeon")), "{c} + {g}: {n:?}");
+        }
+        for ddr in [3, 4, 5] {
+            let n = names(&run(&Pc { ddr, ..pc("Core i5-9400F", "GeForce RTX 4070") }, 0, true));
+            assert!(n.iter().any(|x| x.1.starts_with("Core")) && n.iter().any(|x| x.1.starts_with("Ryzen")), "DDR{ddr}: {n:?}");
+        }
+        for pair in COMBOS.chunks(2) {
+            assert!(pair[0].cpu.starts_with("Ryzen") && pair[1].cpu.starts_with("Core") && geforce(parts::gpu(pair[1].gpu).unwrap()));
+        }
+    }
+
+    #[test]
+    fn a_missing_brand_is_explained() {
+        for c in parts::CPUS {
+            for g in parts::GPUS {
+                for res in 0..3 {
+                    for fast in [false, true] {
+                        let mut all = run(&pc(c.name, g.name), res, fast).suggestions;
+                        all.retain(|x| ["gpu", "set"].contains(&x.kind));
+                        let has = |b: &str| all.iter().any(|x| x.title.contains(b));
+                        let told = all.iter().any(|x| ["tu nie ma, bo", "There is no"].iter().any(|m| x.text.contains(m)));
+                        assert_eq!(told, has("Radeon") != has("GeForce"), "{} + {} @{res}", c.name, g.name);
                     }
                 }
             }
@@ -1274,6 +1439,18 @@ mod tests {
     #[test]
     #[ignore]
     fn show_advice() {
+        let (mut radeon_only, mut all) = (0, 0);
+        for c in parts::CPUS {
+            for g in parts::GPUS {
+                for res in 0..3 {
+                    let n = names(&run(&pc(c.name, g.name), res, false));
+                    let has = |b: &str| n.iter().any(|x| x.1.contains(b));
+                    all += usize::from(has("Radeon") || has("GeForce"));
+                    radeon_only += usize::from(has("Radeon") != has("GeForce"));
+                }
+            }
+        }
+        eprintln!("one brand only: {radeon_only} of {all}");
         for (c, g, res, fast, ddr) in [
             ("Ryzen 5 5600", "GeForce RTX 3060", 0, false, 4), ("Ryzen 5 5600", "GeForce RTX 3060", 0, true, 4), ("Ryzen 5 3600", "GeForce GTX 1660 Super", 0, false, 4),
             ("Ryzen 5 2600", "Radeon RX 580", 0, false, 4), ("Ryzen 5 2600", "GeForce RTX 3070", 0, true, 4), ("Core i5-9400F", "GeForce GTX 1660", 0, false, 4),

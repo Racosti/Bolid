@@ -444,21 +444,23 @@ pub struct BuyGpu {
     pub price: f64,
     /// Power supply its maker recommends, W.
     pub psu: u32,
-    /// The other brand's nearest card.
-    pub other: Option<&'static str>,
 }
 
 /// Cards new in shops that TechSpot does not call "do not buy" (2026-11-29).
-/// Left out for that reason: RTX 5050, 5060, 5070 Ti, 5080, 5090. Arc B570/B580
+/// Left out for that reason: RTX 5050, 5060, 5080, 5090. The RTX 5060 Ti 16GB and
+/// 5070 Ti are poor value too, but the owner wants NVIDIA in every price class
+/// (2026-12-30), so they are shown with a plain note on price. Arc B570/B580
 /// are left out too: nearly sold out, and slow without Resizable BAR.
 pub const BUY_GPUS: &[BuyGpu] = &[
-    BuyGpu { name: "GeForce RTX 5060 Ti 8GB", price: 500.0, psu: 600, other: None },
-    BuyGpu { name: "Radeon RX 9060 XT 8GB", price: 520.0, psu: 550, other: None },
-    BuyGpu { name: "Radeon RX 9060 XT 16GB", price: 620.0, psu: 550, other: Some("GeForce RTX 5060 Ti 16GB") },
-    BuyGpu { name: "Radeon RX 9070 GRE", price: 730.0, psu: 650, other: Some("GeForce RTX 5070") },
-    BuyGpu { name: "GeForce RTX 5070", price: 900.0, psu: 650, other: Some("Radeon RX 9070 GRE") },
-    BuyGpu { name: "Radeon RX 9070", price: 935.0, psu: 650, other: Some("GeForce RTX 5070") },
-    BuyGpu { name: "Radeon RX 9070 XT", price: 980.0, psu: 750, other: None },
+    BuyGpu { name: "GeForce RTX 5060 Ti 8GB", price: 500.0, psu: 600 },
+    BuyGpu { name: "Radeon RX 9060 XT 8GB", price: 520.0, psu: 550 },
+    BuyGpu { name: "Radeon RX 9060 XT 16GB", price: 620.0, psu: 550 },
+    BuyGpu { name: "GeForce RTX 5060 Ti 16GB", price: 810.0, psu: 600 },
+    BuyGpu { name: "Radeon RX 9070 GRE", price: 730.0, psu: 650 },
+    BuyGpu { name: "GeForce RTX 5070", price: 900.0, psu: 650 },
+    BuyGpu { name: "Radeon RX 9070", price: 935.0, psu: 650 },
+    BuyGpu { name: "Radeon RX 9070 XT", price: 980.0, psu: 750 },
+    BuyGpu { name: "GeForce RTX 5070 Ti", price: 1440.0, psu: 750 },
 ];
 
 /// Processors to suggest, cheapest first within a socket, with a price in USD.
@@ -483,15 +485,20 @@ pub struct Combo {
     pub fast: bool,
 }
 
-/// Pairs that fit each other, from the December 2026 builds of Telepolis and
-/// Fanboy.pl. A test checks that the model agrees with every one of them.
+/// Pairs that fit each other: for every goal one AMD and one Intel + NVIDIA.
+/// Based on the December 2026 builds of Telepolis and Fanboy.pl. A test checks
+/// that the model agrees with every one of them.
 pub const COMBOS: &[Combo] = &[
     Combo { cpu: "Ryzen 5 5600", gpu: "Radeon RX 9060 XT 16GB", res: 0, fast: false },
+    Combo { cpu: "Core i5-14600K", gpu: "GeForce RTX 5060 Ti 16GB", res: 0, fast: false },
     Combo { cpu: "Ryzen 5 7500X3D", gpu: "Radeon RX 9070 GRE", res: 0, fast: true },
+    Combo { cpu: "Core Ultra 5 250K Plus", gpu: "GeForce RTX 5070", res: 0, fast: true },
     Combo { cpu: "Ryzen 5 7600X", gpu: "Radeon RX 9070 GRE", res: 1, fast: false },
-    Combo { cpu: "Ryzen 5 7500X3D", gpu: "Radeon RX 9070", res: 1, fast: true },
+    Combo { cpu: "Core Ultra 5 250K Plus", gpu: "GeForce RTX 5070", res: 1, fast: false },
     Combo { cpu: "Ryzen 7 9800X3D", gpu: "Radeon RX 9070 XT", res: 1, fast: true },
+    Combo { cpu: "Core Ultra 7 270K Plus", gpu: "GeForce RTX 5070", res: 1, fast: true },
     Combo { cpu: "Ryzen 5 7500X3D", gpu: "Radeon RX 9070 XT", res: 2, fast: false },
+    Combo { cpu: "Core Ultra 7 270K Plus", gpu: "GeForce RTX 5070 Ti", res: 2, fast: false },
 ];
 
 #[cfg(test)]
@@ -512,7 +519,7 @@ mod tests {
             assert_eq!(find_gpu(g.name, Some(g.vram as f64)), Some(g), "finds itself");
         }
         for b in BUY_GPUS {
-            assert!(gpu(b.name).is_some() && b.other.is_none_or(|o| gpu(o).is_some()), "{}", b.name);
+            assert!(gpu(b.name).is_some(), "{}", b.name);
         }
         assert!(BUY_CPUS.iter().all(|(n, _)| cpu(n).is_some()));
     }
