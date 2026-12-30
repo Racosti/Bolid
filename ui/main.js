@@ -1414,7 +1414,9 @@ function renderBottleneck() {
 
 function fillParts(id, list, picked, mine, groups) {
   const sel = $(id);
-  const own = el("option", null, S().bnMine(mine || "—"));
+  // "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz" is too long for the box.
+  const short = (mine || "—").replace(/\((R|TM)\)/g, "").replace(/^\d+th Gen /, "").replace(/ @ .*$/, "").replace(/\s+/g, " ");
+  const own = el("option", null, S().bnMine(short));
   own.value = "";
   sel.replaceChildren(
     own,
@@ -1434,6 +1436,7 @@ function fillParts(id, list, picked, mine, groups) {
     }),
   );
   sel.value = picked || "";
+  sel.title = sel.selectedOptions[0]?.textContent ?? "";
 }
 
 function wireBottleneck() {

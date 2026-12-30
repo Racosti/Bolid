@@ -448,7 +448,7 @@ impl Situation<'_> {
                 // Against the best value on the list, not against a price that will change.
                 if i > 0 && value(x) < value(&picks[0]) * 0.85 {
                     text.push(' ');
-                    text.push_str(&t("Płacisz za nią wyraźnie więcej za tę samą liczbę klatek.", "You pay clearly more for the same number of frames."));
+                    text.push_str(&t("Każda klatka kosztuje tu wyraźnie więcej.", "Every frame costs clearly more here."));
                 }
                 if ratio(self.cpu.score, g, self.res, self.fast) < LIMIT {
                     text.push(' ');

@@ -34,6 +34,7 @@
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
+html { scrollbar-color: oklch(0.45 0.02 250) transparent; }
 body { margin: 0; display: grid; grid-template-columns: 212px 1fr; grid-template-rows: 38px 1fr; overflow: hidden; user-select: none; }
 input, .rows .line, .check-card p, .check-card li, #ask-body, td { user-select: text; }
 
@@ -497,3 +498,10 @@ dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur
 #ask-body table.list td { font-weight: 400; font-variant-numeric: tabular-nums; }
 #ask-body table.list td.group { font-weight: 600; padding-top: 12px; }
 .foot-text { flex: 1; min-width: 240px; }
+/* In a small window the lists would shrink to a line or two, so the whole tab scrolls instead. */
+@media (max-height: 740px), (max-width: 1040px) {
+  .tab[data-panel="games:upgrade"]:not([hidden]) { overflow-y: auto; padding-right: 6px; }
+  .tab[data-panel="games:upgrade"] > * { flex: none; }
+  .tab[data-panel="games:upgrade"] > .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .tab[data-panel="games:upgrade"] .scroll-card, .bn-list, .bn-side { overflow: visible; }
+}
