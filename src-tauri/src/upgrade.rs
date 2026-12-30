@@ -37,7 +37,7 @@ pub struct Advice {
 /// The newest measurement of each game that has a verdict on what limits it.
 /// Measurements made on another graphics card than the latest one are left
 /// out: they describe a different PC.
-fn latest_per_game(history: &[Measurement]) -> Vec<&Measurement> {
+pub(crate) fn latest_per_game(history: &[Measurement]) -> Vec<&Measurement> {
     let gpu = history.iter().rev().find_map(|m| m.gpu.as_ref());
     let mut out: Vec<&Measurement> = vec![];
     for m in history.iter().rev() {

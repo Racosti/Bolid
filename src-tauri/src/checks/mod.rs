@@ -19,7 +19,7 @@ mod games_drive;
 pub(crate) mod game_priority;
 mod game_mode;
 mod gpu_scheduling;
-mod memory;
+pub(crate) mod memory;
 mod memory_integrity;
 pub(crate) mod monitor_gpu;
 mod mouse;

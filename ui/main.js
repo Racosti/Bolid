@@ -19,7 +19,8 @@ const state = {
   perf: [], // saved measurements, oldest first
   watch: null, // graphics driver / Windows build now vs. last measurement
   cooling: null, // cooling log
-  upgrade: null, // "what to upgrade" advice
+  upgrade: null, // what the saved measurements say about parts
+  bottleneck: null, // last bottleneck report
   sessions: [], // after-game reports, newest first
   settings: null, // { version, auto, autorun, check_updates }
   update: null, // last answer about a newer version
@@ -1307,18 +1308,167 @@ function renderDriverWatch() {
   }
 }
 
-/* ---------- What to upgrade ---------- */
+/* ---------- Bottleneck and what to replace ---------- */
+
+// What the user picked on this tab. `null` = as in this PC.
+const bn = { res: null, fast: localStorage.getItem("bnFast") === "1", cpu: null, gpu: null, asked: 0, mine: null };
 
 async function loadUpgrade() {
+  const asked = ++bn.asked;
+  const first = !state.upgrade;
+  if (first) $("bn-text").textContent = S().bnLoading;
   try {
-    state.upgrade = await invoke("upgrade_advice", { lang });
+    const [advice, report, parts] = await Promise.all([
+      invoke("upgrade_advice", { lang }),
+      invoke("bottleneck_report", { lang, res: bn.res, fast: bn.fast, cpu: bn.cpu, gpu: bn.gpu }),
+      bn.parts || invoke("parts_catalog"),
+    ]);
+    // A slower answer to an earlier click must not cover the newer one.
+    if (asked !== bn.asked) return;
+    state.upgrade = advice;
+    state.bottleneck = report;
+    bn.parts = parts;
+    if (!report.what_if) bn.mine = { cpu: report.cpu.name, gpu: report.gpu.name };
   } catch (e) {
-    return fail(e);
+    if (asked === bn.asked) {
+      $("bn-text").textContent = "";
+      fail(e);
+    }
+    return;
   }
+  renderBottleneck();
+  renderMeasured();
+}
+
+function renderBottleneck() {
+  const s = S();
+  const r = state.bottleneck;
+  for (const b of document.querySelectorAll("#bn-res .seg-btn")) {
+    b.classList.toggle("active", Number(b.dataset.res) === r.res);
+    b.setAttribute("aria-pressed", Number(b.dataset.res) === r.res);
+  }
+  for (const b of document.querySelectorAll("#bn-style .seg-btn")) {
+    b.classList.toggle("active", (b.dataset.fast === "1") === r.fast);
+    b.setAttribute("aria-pressed", (b.dataset.fast === "1") === r.fast);
+  }
+
+  // The shorter bar is the part the other one waits for. A card that sets the
+  // frame rate is normal, so only a short processor is shown as a warning.
+  const row = (label, part, short) => {
+    const div = el("div", "bn-part");
+    div.append(el("span", "bn-label", label), el("strong", null, part.name));
+    if (part.pct !== null) {
+      const bar = el("span", "bar");
+      const fill = el("span", short ? "warn" : null);
+      fill.style.width = `${part.pct}%`;
+      bar.append(fill);
+      div.append(bar);
+    }
+    return div;
+  };
+  $("bn-pair").replaceChildren(row(s.bnCpu, r.cpu, r.cpu.pct < 85), row(s.bnGpu, r.gpu, false));
+
+  $("bn-verdict").replaceChildren(el("span", null, r.title));
+  if (r.limit !== "unknown") $("bn-verdict").append(el("span", "tag", r.source === "measured" ? s.bnMeasured : s.bnEstimate));
+  $("bn-verdict").classList.toggle("warn", r.limit === "cpu");
+  $("bn-text").textContent = r.what_if ? `${r.text} ${s.bnWhatIf}` : r.text;
+
+  fillParts("bn-cpu", bn.parts.cpus, bn.cpu, bn.mine?.cpu, [["AMD Ryzen", "Ryzen"], ["Intel Core", "Core"]]);
+  fillParts("bn-gpu", bn.parts.gpus, bn.gpu, bn.mine?.gpu, [["NVIDIA GeForce", "GeForce"], ["AMD Radeon", "Radeon"], ["Intel Arc", "Arc"]]);
+  $("bn-reset").hidden = !r.what_if;
+
+  $("bn-list").replaceChildren(
+    ...r.suggestions.map((x) => {
+      const li = el("li");
+      const head = el("div", "bn-head");
+      head.append(el("strong", null, x.title));
+      if (x.gain) {
+        const g = el("span", "tag ok", s.bnGain(...x.gain));
+        g.title = s.bnGainHint;
+        head.append(g);
+      }
+      li.append(head, el("p", null, x.text));
+      if (x.check.length) {
+        const d = el("details");
+        const ul = el("ul");
+        ul.append(...x.check.map((c) => el("li", null, c)));
+        d.append(el("summary", null, s.bnCheck), ul);
+        li.append(d);
+      }
+      return li;
+    }),
+  );
+  if (!r.suggestions.length) $("bn-list").append(el("li", "empty", s.bnNoList));
+
+  $("bn-combos").replaceChildren(
+    ...r.combos.map((c) => {
+      const tr = el("tr");
+      const parts = el("td", null, `${c.cpu} + ${c.gpu}`);
+      parts.append(el("div", "small sub", s.bnPsu(c.psu)));
+      tr.append(el("td", "goal", c.goal), parts);
+      return tr;
+    }),
+  );
+  $("bn-note").textContent = `${r.note} ${s.bnData(r.data)}`;
+}
+
+function fillParts(id, list, picked, mine, groups) {
+  const sel = $(id);
+  // "11th Gen Intel(R) Core(TM) i7-1185G7 @ 3.00GHz" is too long for the box.
+  const short = (mine || "—").replace(/\((R|TM)\)/g, "").replace(/^\d+th Gen /, "").replace(/ @ .*$/, "").replace(/\s+/g, " ");
+  const own = el("option", null, S().bnMine(short));
+  own.value = "";
+  sel.replaceChildren(
+    own,
+    ...groups.map(([label, start]) => {
+      const g = el("optgroup");
+      g.label = label;
+      g.append(
+        ...list
+          .filter((n) => n.startsWith(start))
+          .map((n) => {
+            const o = el("option", null, n);
+            o.value = n;
+            return o;
+          }),
+      );
+      return g;
+    }),
+  );
+  sel.value = picked || "";
+  sel.title = sel.selectedOptions[0]?.textContent ?? "";
+}
+
+function wireBottleneck() {
+  for (const b of document.querySelectorAll("#bn-res .seg-btn"))
+    b.addEventListener("click", () => {
+      bn.res = Number(b.dataset.res);
+      loadUpgrade();
+    });
+  for (const b of document.querySelectorAll("#bn-style .seg-btn"))
+    b.addEventListener("click", () => {
+      bn.fast = b.dataset.fast === "1";
+      localStorage.setItem("bnFast", bn.fast ? "1" : "0");
+      loadUpgrade();
+    });
+  for (const k of ["cpu", "gpu"])
+    $(`bn-${k}`).addEventListener("change", (e) => {
+      bn[k] = e.target.value || null;
+      loadUpgrade();
+    });
+  $("bn-reset").addEventListener("click", () => {
+    bn.cpu = bn.gpu = null;
+    loadUpgrade();
+  });
+}
+
+// The user's own measurements: what they say and which games they come from.
+function renderMeasured() {
   const s = S();
   const a = state.upgrade;
   const ready = a.games.length >= a.needed;
   $("up-status").textContent = ready ? s.upReady(a.games.length) : s.upNeed(a.games.length, a.needed);
+  $("up-tips").hidden = !a.tips.length;
   $("up-tips").replaceChildren(
     ...a.tips.map((t) => {
       const li = el("li");
@@ -1326,7 +1476,6 @@ async function loadUpgrade() {
       return li;
     }),
   );
-  if (!a.tips.length) $("up-tips").append(el("li", "empty", s.upNoTips));
   $("up-games").replaceChildren(
     ...a.games.map((g) => {
       const li = el("li");
@@ -1933,6 +2082,7 @@ async function init() {
   $("crashes-scan").addEventListener("click", loadCrashes);
   $("server-btn").addEventListener("click", runServerTest);
   $("cool-btn").addEventListener("click", runCooling);
+  wireBottleneck();
   for (const b of document.querySelectorAll("[data-tabs] .seg-btn"))
     b.addEventListener("click", () => showTab(b.closest("[data-tabs]").dataset.tabs, b.dataset.tab));
   $("undo-all").addEventListener("click", () => undo(() => invoke("revert_all", { lang })));

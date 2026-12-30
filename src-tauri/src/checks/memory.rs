@@ -11,12 +11,12 @@ fn title() -> String {
 
 /// LPDDR (SMBIOS types 27-30 and 35-36) is soldered to the board and runs at
 /// its designed speed: there is no XMP/EXPO and no slot to fill.
-fn is_soldered_lpddr(smbios_type: u32) -> bool {
+pub(crate) fn is_soldered_lpddr(smbios_type: u32) -> bool {
     matches!(smbios_type, 27..=30 | 35 | 36)
 }
 
 /// Default (JEDEC) speeds that boards use when XMP/EXPO is off.
-fn is_jedec_default(mts: u32, ddr_gen: u32) -> bool {
+pub(crate) fn is_jedec_default(mts: u32, ddr_gen: u32) -> bool {
     match ddr_gen {
         4 => mts <= 2666,
         5 => mts <= 4800,

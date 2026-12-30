@@ -1,6 +1,7 @@
 mod auto;
 mod autostart;
 mod battery;
+mod bottleneck;
 mod checks;
 mod cleaner;
 mod cooling;
@@ -15,6 +16,7 @@ mod hw;
 mod i18n;
 mod leftovers;
 mod nettest;
+mod parts;
 mod pdh;
 mod programs;
 mod sessions;
@@ -425,6 +427,19 @@ async fn upgrade_advice(lang: String) -> upgrade::Advice {
     upgrade::advise(&gameperf::history())
 }
 
+/// Bottleneck verdict and parts advice for this PC, or for a pair the user picked.
+#[tauri::command]
+async fn bottleneck_report(lang: String, res: Option<usize>, fast: bool, cpu: Option<String>, gpu: Option<String>) -> bottleneck::Report {
+    i18n::set_language(&lang);
+    bottleneck::report(&bottleneck::Options { res, fast, cpu, gpu })
+}
+
+/// Parts the user can pick to try another pair.
+#[tauri::command]
+async fn parts_catalog() -> bottleneck::Catalog {
+    bottleneck::catalog()
+}
+
 const MAIN: &str = "main";
 /// Start hidden by the clock (used by Bolid's own startup entry).
 pub(crate) const TRAY_ARG: &str = "--tray";
@@ -601,7 +616,9 @@ pub fn run() {
             check_updates_set,
             update_check,
             update_install,
-            upgrade_advice
+            upgrade_advice,
+            bottleneck_report,
+            parts_catalog
         ])
         .on_window_event(|window, event| {
             // In automatic mode Bolid keeps watching for games from the tray.
