@@ -451,6 +451,39 @@ dialog::backdrop { background: oklch(0.1 0.01 260 / 0.65); backdrop-filter: blur
 #up-games .tag { flex: none; }
 #page-settings .card-title .btn-row { flex: none; justify-content: flex-end; margin-top: 0; }
 
+/* Bottleneck tab */
+.bn-switches { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.bn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.bn-part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-width: 0; }
+.bn-part strong { font: 600 17px var(--cond); }
+.bn-label { color: var(--muted); font-size: 12.5px; }
+.bn-part .bar { flex: 1 0 100%; height: 8px; }
+#bn-verdict { display: flex; align-items: center; gap: 10px; }
+#bn-verdict.warn > span:first-child { color: var(--amber); }
+#bn-verdict .tag, .bn-list .tag { font: 600 11px var(--cond); letter-spacing: 0.04em; color: var(--muted); border: 1px solid var(--line); border-radius: 9px; padding: 1px 8px; white-space: nowrap; }
+.bn-list .tag.ok { color: var(--green); border-color: oklch(0.5 0.1 150 / 0.6); }
+#bn-text { max-width: 100ch; text-wrap: pretty; user-select: text; }
+.bn-try { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+.bn-try select { max-width: 270px; padding: 5px 8px; font-size: 13px; }
+.bn-list { list-style: none; margin: 0; padding: 0 6px 0 0; overflow-y: auto; min-height: 0; user-select: text; }
+.bn-list > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.bn-list > li:first-child { border-top: 0; padding-top: 2px; }
+.bn-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.bn-head strong { font: 600 16px var(--cond); }
+.bn-list p { margin: 3px 0 0; color: var(--muted); font-size: 13.5px; text-wrap: pretty; }
+.bn-list details { margin-top: 6px; font-size: 13px; }
+.bn-list summary { cursor: pointer; color: var(--info); width: fit-content; }
+.bn-list summary:focus-visible { outline: 2px solid var(--copper); outline-offset: 2px; }
+.bn-list details ul { margin: 6px 0 0; padding-left: 18px; color: var(--muted); display: grid; gap: 4px; }
+.bn-list .empty { color: var(--faint); }
+.bn-side { overflow-y: auto; min-height: 0; padding-right: 6px; display: flex; flex-direction: column; gap: 8px; }
+.bn-side > * { flex: none; }
+.bn-side .rows, .bn-side .tips { overflow: visible; }
+.bn-side h2:not(:first-child) { margin-top: 10px; }
+#bn-combos td { vertical-align: top; font-weight: 400; }
+#bn-combos .goal { color: var(--muted); white-space: nowrap; }
+#bn-note { text-wrap: pretty; }
+
 /* After the game: one line in the optimization card, and the report dialog */
 .last-game { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; border-top: 1px solid var(--line); padding-top: 6px; }
 .tool .last-game p { flex: 1 1 100%; text-wrap: pretty; }

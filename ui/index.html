@@ -220,19 +220,49 @@
         </div>
 
         <div class="tab" data-panel="games:upgrade" hidden>
-          <div class="card">
-            <h2 data-i18n="upTitle"></h2>
-            <p class="sub small" data-i18n="upHint"></p>
-            <p class="verdict" id="up-status"></p>
+          <div class="card" id="bn-card">
+            <div class="card-title">
+              <h2 data-i18n="bnTitle"></h2>
+              <div class="bn-switches">
+                <div class="seg" role="group" id="bn-style">
+                  <button class="seg-btn" data-fast="0" data-i18n="bnLooks"></button>
+                  <button class="seg-btn" data-fast="1" data-i18n="bnFast"></button>
+                </div>
+                <div class="seg" role="group" id="bn-res">
+                  <button class="seg-btn" data-res="0">1080p</button>
+                  <button class="seg-btn" data-res="1">1440p</button>
+                  <button class="seg-btn" data-res="2">4K</button>
+                </div>
+              </div>
+            </div>
+            <div class="bn-pair" id="bn-pair"></div>
+            <div>
+              <p class="verdict" id="bn-verdict"></p>
+              <p class="sub" id="bn-text"></p>
+            </div>
+            <div class="bn-try">
+              <span class="small" data-i18n="bnTry"></span>
+              <select id="bn-cpu" data-i18n-label="bnPickCpu"></select>
+              <select id="bn-gpu" data-i18n-label="bnPickGpu"></select>
+              <button class="small secondary" id="bn-reset" data-i18n="bnReset" hidden></button>
+            </div>
           </div>
           <div class="grid2 grow">
             <div class="card scroll-card">
-              <h2 data-i18n="upTips"></h2>
-              <ol class="tips" id="up-tips"></ol>
+              <h2 data-i18n="bnWhat"></h2>
+              <ul class="bn-list" id="bn-list"></ul>
             </div>
             <div class="card scroll-card">
-              <h2 data-i18n="upGames"></h2>
-              <ul class="rows plain" id="up-games"></ul>
+              <div class="bn-side">
+                <h2 data-i18n="upGames"></h2>
+                <p class="sub small" id="up-status"></p>
+                <ol class="tips" id="up-tips"></ol>
+                <ul class="rows plain" id="up-games"></ul>
+                <h2 data-i18n="bnCombos"></h2>
+                <p class="sub small" data-i18n="bnCombosHint"></p>
+                <table class="list" id="bn-combos"></table>
+                <p class="sub small" id="bn-note"></p>
+              </div>
             </div>
           </div>
         </div>
